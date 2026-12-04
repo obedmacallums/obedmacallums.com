@@ -88,21 +88,28 @@ def has_flash_attn() -> bool:
 
 def load_encoder(name: str = "utonia", device: str = "cuda"):
     """Load a pre-trained PTv3 encoder from Sonata or Utonia."""
-    kwargs = {}
-    if not has_flash_attn():
-        kwargs["custom_config"] = dict(
-            enc_patch_size=[1024 for _ in range(5)],
-            enable_flash=False,
-        )
+    flash = has_flash_attn()
 
     if name.startswith("utonia"):
         import utonia
 
-        model = utonia.model.load(name, repo_id="Pointcept/Utonia", **kwargs)
+        # Utonia reads the architecture from the checkpoint; only flash changes
+        custom_config = None if flash else dict(enable_flash=False)
+        model = utonia.model.load(
+            name, repo_id="Pointcept/Utonia", custom_config=custom_config
+        )
     elif name == "sonata":
         import sonata
 
-        model = sonata.model.load("sonata", repo_id="facebook/sonata", **kwargs)
+        # Sonata's README also reduces the patch size when flash is disabled
+        custom_config = (
+            None
+            if flash
+            else dict(enc_patch_size=[1024 for _ in range(5)], enable_flash=False)
+        )
+        model = sonata.model.load(
+            "sonata", repo_id="facebook/sonata", custom_config=custom_config
+        )
     else:
         raise ValueError(f"Unknown encoder: {name}")
 
@@ -189,7 +196,7 @@ The `scale` value is a hyperparameter worth tuning for your sensor and point den
 
 ## From Hierarchical Output to Per-Point Features
 
-Calling the encoder returns the **coarsest** level of the hierarchy. To get one feature vector per (grid-sampled) point, walk back through `pooling_parent` links, concatenating each level's features with the upsampled child features. This is exactly what the official linear-probe demo does before applying its head:
+Calling the encoder returns the **coarsest** level of the hierarchy. To get one feature vector per (grid-sampled) point, walk back through `pooling_parent` links, concatenating each level's features with the upsampled child features. This is exactly what the official segmentation demos (`demo/2_sem_seg.py` in both repositories) do before applying their linear head:
 
 ```python
 def upcast_features(point):
@@ -252,12 +259,15 @@ def to_device(data_dict: dict, device: str = "cuda") -> dict:
 
 def prepare(sample: dict, transform, device: str = "cuda"):
     labels = torch.from_numpy(sample["segment"]).to(device)
-    data = {k: v for k, v in sample.items() if k != "segment"}
+    # Copy the arrays: some transforms modify them in place (see below)
+    data = {k: v.copy() for k, v in sample.items() if k != "segment"}
     data = to_device(transform(data), device)
     return data, labels
 ```
 
 We keep the original labels outside the transform and compare them against `feat[point.inverse]`, so the training code does not depend on which keys each library's `Collect` step keeps.
+
+The `.copy()` is not optional. Several Pointcept-style transforms write into the input arrays instead of returning new ones: Utonia's `RandomScale` does `data_dict["coord"] *= scale`, and `CenterShift` subtracts in place. Because we keep the tiles in memory and transform them again on every step, skipping the copy would shrink the stored coordinates by a factor of 0.2 each time a tile is used, until every point collapses into the same voxel. The official demos never hit this because they transform each cloud only once.
 
 ## Strategy 1: Linear Probing
 
@@ -297,14 +307,22 @@ A common middle ground is to freeze the early stages and only fine-tune the last
 
 Point clouds have a different number of points per tile, so the simplest robust approach is **one tile per step** with gradient accumulation. (Both libraries support batching several clouds by concatenating them and adding a `batch` index key, but one tile per step keeps the code short.) We train in bfloat16 autocast, which FlashAttention requires anyway, and use per-point cross-entropy that skips unlabeled points:
 
+The loop calls `evaluate()`, which we define in the next section. In a single script, place that function above the loop.
+
 ```python
+import math
 import random
+from pathlib import Path
 
 DEVICE = "cuda"
 ENCODER = "utonia"  # or "utonia_small", "utonia_tiny", "sonata"
 STRATEGY = "linear"  # or "finetune"
 NUM_EPOCHS = 30
 ACCUM_STEPS = 4
+
+# One LAS/LAZ file per tile, already split into train and val folders
+train_paths = sorted(Path("data/train").glob("*.la[sz]"))
+val_paths = sorted(Path("data/val").glob("*.la[sz]"))
 
 train_tiles = [load_tile(p) for p in train_paths]
 val_tiles = [load_tile(p) for p in val_paths]
@@ -326,8 +344,9 @@ if STRATEGY == "linear":
 else:
     optimizer = configure_finetune(model)
 
+steps_per_epoch = math.ceil(len(train_tiles) / ACCUM_STEPS)
 scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-    optimizer, T_max=NUM_EPOCHS * len(train_tiles) // ACCUM_STEPS
+    optimizer, T_max=NUM_EPOCHS * steps_per_epoch
 )
 criterion = nn.CrossEntropyLoss(ignore_index=IGNORE_INDEX)
 
@@ -344,7 +363,9 @@ for epoch in range(NUM_EPOCHS):
         loss = criterion(logits.float(), labels) / ACCUM_STEPS
         loss.backward()
 
-        if (step + 1) % ACCUM_STEPS == 0:
+        # Step every ACCUM_STEPS tiles, and on the last tile of the epoch so
+        # leftover gradients never leak into the next epoch
+        if (step + 1) % ACCUM_STEPS == 0 or step + 1 == len(train_tiles):
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
             scheduler.step()
@@ -354,7 +375,7 @@ for epoch in range(NUM_EPOCHS):
     print(f"epoch {epoch:02d}  val mIoU {val_miou:.3f}")
 ```
 
-Note that the transform is applied on every step. The pipelines documented in the READMEs include training-style steps (Utonia's lists random scaling, and `GridSample` runs in `mode="train"`), so each epoch can see slightly different versions of each tile. Gradient clipping and mixed precision are covered in more detail in [Advanced Techniques in PyTorch](/posts/advanced-techniques-in-pytorch/).
+Note that the transform is applied on every step, which is why `prepare()` copies the arrays first. The default pipelines add very little randomness: Utonia's `RandomScale` receives `scale=[s, s]`, so it always multiplies by the same factor (it acts as a unit conversion, not an augmentation), and the only random part is `GridSample` in `mode="train"`, which picks a different point inside each voxel on every call. If your dataset is small, add real augmentations such as random rotation around the z axis, random flips and jitter to a custom `Compose` pipeline for training only. Gradient clipping and mixed precision are covered in more detail in [Advanced Techniques in PyTorch](/posts/advanced-techniques-in-pytorch/).
 
 ## Evaluation and Comparison with PointNet++
 
@@ -383,7 +404,7 @@ def evaluate(model, tiles, transform, num_classes=len(CLASS_NAMES)):
     return (tp[present] / union[present]).mean().item()
 ```
 
-For final numbers, build an explicit `Compose` pipeline without random augmentation steps (the READMEs show the full config list) so that evaluation is repeatable across runs.
+`GridSample` in `mode="train"` picks a random point per voxel with NumPy, so two evaluations of the same model can differ slightly. For final numbers, call `np.random.seed(0)` before `evaluate()` so the voxel sampling, and therefore the metric, is repeatable across runs.
 
 ### Designing a Fair Baseline
 
@@ -403,7 +424,7 @@ The label-efficiency curve is where foundation models usually shine, and it is e
 ## Practical Tips
 
 - **Start with Utonia for outdoor LiDAR.** It is trained across domains, and the `utonia_tiny` and `utonia_small` variants are useful for fast iteration before scaling up.
-- **Tune the grid scale.** The `scale` argument (Utonia) or `grid_size` (Sonata) determines how many voxels the encoder sees; too coarse loses thin structures like power lines, too fine exhausts GPU memory.
+- **Tune the grid scale.** The `scale` argument (Utonia) or `grid_size` (Sonata) determines how many voxels the encoder sees; too coarse loses thin structures like power lines, too fine exhausts GPU memory. Utonia's default pipeline scales coordinates by `scale` and then voxelizes with a 0.01 grid, so the effective voxel size is `0.01 / scale`: with `scale=0.2` and coordinates in meters that is 5 cm, which keeps almost every point of a typical aerial survey.
 - **Zero-fill missing channels.** Many LiDAR datasets have no RGB. Use zeros for `color`, and consider comparing with and without estimated normals.
 - **Probe before you fine-tune.** A linear probe takes minutes and tells you which encoder and scale to invest in.
 - **Watch memory.** Full fine-tuning of PTv3 on large tiles is memory hungry; split tiles smaller, freeze early stages, or use gradient checkpointing.
