@@ -303,11 +303,38 @@ def configure_finetune(model: FoundationSegmenter, base_lr: float = 2e-3):
 
 A common middle ground is to freeze the early stages and only fine-tune the last encoder blocks, which reduces memory and overfitting on small datasets. Inspect `model.encoder.named_parameters()` to choose which blocks to unfreeze.
 
+## Measuring mIoU
+
+Before writing the training loop, we need a validation metric. We use **mean IoU** over the full-resolution points, accumulating a confusion matrix across all validation tiles so that large tiles weigh more than small ones:
+
+```python
+@torch.no_grad()
+def evaluate(model, tiles, transform, num_classes=len(CLASS_NAMES)):
+    model.eval()
+    conf = torch.zeros(num_classes, num_classes, dtype=torch.long, device=DEVICE)
+
+    for sample in tiles:
+        data, labels = prepare(sample, transform, DEVICE)
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            preds = model(data).argmax(dim=-1)
+
+        valid = labels != IGNORE_INDEX
+        idx = labels[valid] * num_classes + preds[valid]
+        conf += torch.bincount(idx, minlength=num_classes**2).view(
+            num_classes, num_classes
+        )
+
+    tp = conf.diag().float()
+    union = conf.sum(0).float() + conf.sum(1).float() - tp
+    present = union > 0
+    return (tp[present] / union[present]).mean().item()
+```
+
+`GridSample` in `mode="train"` picks a random point per voxel with NumPy, so two evaluations of the same model can differ slightly. For final numbers, call `np.random.seed(0)` before `evaluate()` so the voxel sampling, and therefore the metric, is repeatable across runs.
+
 ## The Training Loop
 
 Point clouds have a different number of points per tile, so the simplest robust approach is **one tile per step** with gradient accumulation. (Both libraries support batching several clouds by concatenating them and adding a `batch` index key, but one tile per step keeps the code short.) We train in bfloat16 autocast, which FlashAttention requires anyway, and use per-point cross-entropy that skips unlabeled points:
-
-The loop calls `evaluate()`, which we define in the next section. In a single script, place that function above the loop.
 
 ```python
 import math
@@ -377,36 +404,7 @@ for epoch in range(NUM_EPOCHS):
 
 Note that the transform is applied on every step, which is why `prepare()` copies the arrays first. The default pipelines add very little randomness: Utonia's `RandomScale` receives `scale=[s, s]`, so it always multiplies by the same factor (it acts as a unit conversion, not an augmentation), and the only random part is `GridSample` in `mode="train"`, which picks a different point inside each voxel on every call. If your dataset is small, add real augmentations such as random rotation around the z axis, random flips and jitter to a custom `Compose` pipeline for training only. Gradient clipping and mixed precision are covered in more detail in [Advanced Techniques in PyTorch](/posts/advanced-techniques-in-pytorch/).
 
-## Evaluation and Comparison with PointNet++
-
-We evaluate with **mean IoU** over the full-resolution points, accumulating a confusion matrix across all validation tiles so that large tiles weigh more than small ones:
-
-```python
-@torch.no_grad()
-def evaluate(model, tiles, transform, num_classes=len(CLASS_NAMES)):
-    model.eval()
-    conf = torch.zeros(num_classes, num_classes, dtype=torch.long, device=DEVICE)
-
-    for sample in tiles:
-        data, labels = prepare(sample, transform, DEVICE)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            preds = model(data).argmax(dim=-1)
-
-        valid = labels != IGNORE_INDEX
-        idx = labels[valid] * num_classes + preds[valid]
-        conf += torch.bincount(idx, minlength=num_classes**2).view(
-            num_classes, num_classes
-        )
-
-    tp = conf.diag().float()
-    union = conf.sum(0).float() + conf.sum(1).float() - tp
-    present = union > 0
-    return (tp[present] / union[present]).mean().item()
-```
-
-`GridSample` in `mode="train"` picks a random point per voxel with NumPy, so two evaluations of the same model can differ slightly. For final numbers, call `np.random.seed(0)` before `evaluate()` so the voxel sampling, and therefore the metric, is repeatable across runs.
-
-### Designing a Fair Baseline
+## Comparison with PointNet++
 
 To know whether a foundation model is worth its extra complexity, train the `PointNet2Seg` model from the [PointNet++ post](/posts/semantic-segmentation-pointnet-plus-plus/) on **the same tiles, the same class mapping and the same validation split**, and report the same `evaluate` metric. Then compare along the axes that actually drive the decision:
 
