@@ -1,5 +1,4 @@
 ---
-
 author: Obed Macallums
 pubDatetime: 2024-05-10T10:00:00Z
 modDatetime: 2024-05-10T10:00:00Z
@@ -8,13 +7,11 @@ slug: advanced-techniques-in-pytorch
 featured: false
 draft: false
 tags:
-    - pytorch
-    - machine-learning
-    - deep-learning
-    - python
-description:
-    A deep dive into advanced techniques in PyTorch to optimize and enhance your deep learning models.
-
+  - pytorch
+  - machine-learning
+  - deep-learning
+  - python
+description: A deep dive into advanced techniques in PyTorch to optimize and enhance your deep learning models.
 ---
 
 ## Advanced Techniques in PyTorch
@@ -25,6 +22,40 @@ Building on the fundamentals of PyTorch, this guide explores advanced techniques
 
 ---
 
+## Setup for the Examples
+
+The snippets in this guide share a small model, a loss function, an optimizer and a data loader. Run this block first so every example works as written, on CPU or GPU. Replace the random data with your own dataset.
+
+```python
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import DataLoader, TensorDataset
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+
+class SmallNet(nn.Module):
+    def __init__(self, in_features=20, hidden=64, num_classes=2):
+        super().__init__()
+        self.fc1 = nn.Linear(in_features, hidden)
+        self.fc2 = nn.Linear(hidden, num_classes)
+
+    def forward(self, x):
+        return self.fc2(torch.relu(self.fc1(x)))
+
+
+model = SmallNet().to(device)
+criterion = nn.CrossEntropyLoss()
+optimizer = optim.SGD(model.parameters(), lr=0.01)
+
+# Random data: 256 samples with 20 features and 2 classes
+dataset = TensorDataset(torch.randn(256, 20), torch.randint(0, 2, (256,)))
+dataloader = DataLoader(dataset, batch_size=32, shuffle=True)
+```
+
+---
+
 ## 1. Optimizing Model Performance
 
 ### Using Mixed Precision Training
@@ -32,20 +63,23 @@ Building on the fundamentals of PyTorch, this guide explores advanced techniques
 Mixed precision training accelerates training while reducing memory usage by using lower precision (float16) computations where possible.
 
 ```python
-from torch.cuda.amp import GradScaler, autocast
-
-scaler = GradScaler()
+# torch.amp replaces the older torch.cuda.amp API
+use_amp = device == "cuda"
+scaler = torch.amp.GradScaler(device, enabled=use_amp)
 
 for inputs, targets in dataloader:
+    inputs, targets = inputs.to(device), targets.to(device)
     optimizer.zero_grad()
-    with autocast():
+    with torch.autocast(device_type=device, dtype=torch.float16, enabled=use_amp):
         outputs = model(inputs)
         loss = criterion(outputs, targets)
-    
+
     scaler.scale(loss).backward()
     scaler.step(optimizer)
     scaler.update()
 ```
+
+On CPU, `enabled=use_amp` turns both the scaler and autocast off, so the same loop still runs in full precision.
 
 ### Gradient Accumulation
 
@@ -53,12 +87,15 @@ When dealing with limited GPU memory, accumulate gradients over multiple batches
 
 ```python
 accumulation_steps = 4
+optimizer.zero_grad()
 for i, (inputs, targets) in enumerate(dataloader):
+    inputs, targets = inputs.to(device), targets.to(device)
     outputs = model(inputs)
     loss = criterion(outputs, targets) / accumulation_steps
     loss.backward()
-    
-    if (i + 1) % accumulation_steps == 0:
+
+    # Also step on the last batch so leftover gradients are not lost
+    if (i + 1) % accumulation_steps == 0 or i + 1 == len(dataloader):
         optimizer.step()
         optimizer.zero_grad()
 ```
@@ -70,12 +107,20 @@ Use PyTorch's profiler to identify performance bottlenecks in your model:
 ```python
 from torch.profiler import profile, record_function, ProfilerActivity
 
-with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as prof:
+activities = [ProfilerActivity.CPU]
+if device == "cuda":
+    activities.append(ProfilerActivity.CUDA)
+
+inputs, targets = next(iter(dataloader))
+inputs, targets = inputs.to(device), targets.to(device)
+
+with profile(activities=activities) as prof:
     with record_function("model_inference"):
         outputs = model(inputs)
         loss = criterion(outputs, targets)
 
-print(prof.key_averages().table(sort_by="cuda_time_total"))
+sort_key = "cuda_time_total" if device == "cuda" else "cpu_time_total"
+print(prof.key_averages().table(sort_by=sort_key, row_limit=10))
 ```
 
 ### Memory Management with Checkpointing
@@ -85,11 +130,14 @@ For large models, use gradient checkpointing to reduce memory usage by trading c
 ```python
 from torch.utils.checkpoint import checkpoint
 
-def custom_forward(module, input):
-    return module(input)
+def custom_forward(module, x):
+    return module(x)
 
-output = checkpoint(custom_forward, model_segment, input)
+# Recompute model.fc1 during the backward pass instead of storing its activations
+hidden = checkpoint(custom_forward, model.fc1, inputs, use_reentrant=False)
 ```
+
+Pass `use_reentrant=False` explicitly: it is the recommended variant, and recent PyTorch versions warn when the argument is missing.
 
 ---
 
@@ -98,12 +146,13 @@ output = checkpoint(custom_forward, model_segment, input)
 PyTorch allows you to define custom loss functions by subclassing `nn.Module` or using simple functions.
 
 ```python
+import torch
 import torch.nn as nn
 
 class CustomLoss(nn.Module):
     def __init__(self):
         super(CustomLoss, self).__init__()
-    
+
     def forward(self, y_pred, y_true):
         return torch.mean((y_pred - y_true)**2 / (y_true + 1))  # Example custom loss
 ```
@@ -118,17 +167,18 @@ Instead of training from scratch, leverage pretrained models from `torchvision.m
 from torchvision import models
 import torch.nn as nn
 
-model = models.resnet50(pretrained=True)
-for param in model.parameters():
+# `weights=` replaces the deprecated `pretrained=True`
+resnet = models.resnet50(weights=models.ResNet50_Weights.DEFAULT)
+for param in resnet.parameters():
     param.requires_grad = False  # Freeze layers
 
-model.fc = nn.Linear(2048, 10)  # Modify the last layer
+resnet.fc = nn.Linear(resnet.fc.in_features, 10)  # Modify the last layer
 ```
 
 Fine-tune specific layers by unfreezing them:
 
 ```python
-for param in model.layer4.parameters():
+for param in resnet.layer4.parameters():
     param.requires_grad = True
 ```
 
@@ -139,14 +189,21 @@ for param in model.layer4.parameters():
 To speed up training on multiple GPUs, use PyTorch’s `DistributedDataParallel` (DDP):
 
 ```python
+import os
+
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 
+# Launch with: torchrun --nproc_per_node=<num_gpus> train.py
+# torchrun sets LOCAL_RANK for each process
+rank = int(os.environ["LOCAL_RANK"])
+torch.cuda.set_device(rank)
+
 # Initialize process group
-dist.init_process_group(backend='nccl')
+dist.init_process_group(backend="nccl")
 
 # Wrap the model
-model = DDP(model.to(rank), device_ids=[rank])
+ddp_model = DDP(model.to(rank), device_ids=[rank])
 ```
 
 ### Horovod Integration for Distributed Training
@@ -155,6 +212,8 @@ Horovod offers an alternative approach to distributed training:
 
 ```python
 import horovod.torch as hvd
+import torch
+import torch.optim as optim
 
 # Initialize Horovod
 hvd.init()
@@ -179,10 +238,15 @@ hvd.broadcast_parameters(model.state_dict(), root_rank=0)
 Quantization reduces model size and speeds up inference by converting weights to lower precision (e.g., int8).
 
 ```python
-import torch.quantization
+import torch.ao.quantization
 
-model = torch.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)
+quantized_model = torch.ao.quantization.quantize_dynamic(
+    model.cpu(), {torch.nn.Linear}, dtype=torch.qint8
+)
+model.to(device)  # move the original model back for the next examples
 ```
+
+Dynamic quantization runs on CPU. Recent PyTorch releases mark `torch.ao.quantization` as deprecated in favor of the [torchao](https://github.com/pytorch/ao) library, so check which one your PyTorch version recommends before adopting it in production.
 
 ### Post-Training Pruning
 
@@ -191,7 +255,7 @@ Prune redundant weights to create sparse models:
 ```python
 import torch.nn.utils.prune as prune
 
-# Apply pruning to linear layers
+# Apply pruning to the linear layers of SmallNet
 parameters_to_prune = [
     (model.fc1, 'weight'),
     (model.fc2, 'weight'),
@@ -212,35 +276,27 @@ for module, param_name in parameters_to_prune:
 
 ### Saving and Loading Models for Deployment
 
+`torch.export` captures the model as a self-contained graph that can be loaded without the original Python class. It replaces TorchScript (`torch.jit.script`), which recent PyTorch versions mark as deprecated:
+
 ```python
+model.eval()
+example_inputs = (torch.randn(2, 20, device=device),)
+
+# Let the batch dimension vary at inference time
+batch = torch.export.Dim("batch")
+exported = torch.export.export(model, example_inputs, dynamic_shapes={"x": {0: batch}})
+
 # Save model
-torch.jit.script(model).save("model_scripted.pt")
+torch.export.save(exported, "model.pt2")
 
 # Load model
-deployed_model = torch.jit.load("model_scripted.pt")
+deployed_model = torch.export.load("model.pt2").module()
+print(deployed_model(torch.randn(8, 20, device=device)).shape)  # torch.Size([8, 2])
 ```
 
-### Deploying with TorchServe
+### Serving the Model
 
-TorchServe is an efficient way to serve PyTorch models.
-
-1. Install TorchServe:
-
-   ```sh
-   pip install torchserve torch-model-archiver
-   ```
-
-2. Archive the model:
-
-   ```sh
-   torch-model-archiver --model-name my_model --version 1.0 --serialized-file model_scripted.pt --handler image_classifier
-   ```
-
-3. Start TorchServe:
-
-   ```sh
-   torchserve --start --model-store . --models my_model.mar
-   ```
+TorchServe, which older tutorials recommend, is no longer maintained: its GitHub repository was archived in August 2025. For an HTTP API, wrap the loaded model in a web framework. [Serving ML Models in Production with FastAPI + ONNX](/posts/serving-ml-models-fastapi-onnx/) walks through a complete example.
 
 ---
 
@@ -253,13 +309,15 @@ class ModelEnsemble(nn.Module):
     def __init__(self, models):
         super(ModelEnsemble, self).__init__()
         self.models = nn.ModuleList(models)
-        
+
     def forward(self, x):
         # Average predictions from all models
-        outputs = [model(x) for model in self.models]
+        outputs = [m(x) for m in self.models]
         return torch.stack(outputs).mean(0)
 
 # Create an ensemble from multiple trained models
+# (here three fresh SmallNet instances, in practice your trained checkpoints)
+model1, model2, model3 = (SmallNet().to(device) for _ in range(3))
 ensemble = ModelEnsemble([model1, model2, model3])
 ```
 
@@ -276,12 +334,14 @@ def get_activation(name):
         activation[name] = output.detach()
     return hook
 
-# Register hooks on specific layers
-model.layer1[0].conv1.register_forward_hook(get_activation('layer1.0.conv1'))
-model.layer2[0].conv1.register_forward_hook(get_activation('layer2.0.conv1'))
+# Register hooks on specific layers of the ResNet from section 3
+resnet.eval()
+resnet.layer1[0].conv1.register_forward_hook(get_activation('layer1.0.conv1'))
+resnet.layer2[0].conv1.register_forward_hook(get_activation('layer2.0.conv1'))
 
-# Run forward pass
-output = model(input_image)
+# Run forward pass on one 224x224 RGB image
+input_image = torch.randn(1, 3, 224, 224)
+output = resnet(input_image)
 
 # Access stored activations
 layer1_activation = activation['layer1.0.conv1']
@@ -296,24 +356,39 @@ Dynamic learning rate adjustment improves training stability and convergence:
 ```python
 from torch.optim.lr_scheduler import StepLR, CosineAnnealingLR, OneCycleLR
 
-# Step decay scheduler
-scheduler1 = StepLR(optimizer, step_size=30, gamma=0.1)
+num_epochs = 10
 
-# Cosine annealing scheduler
-scheduler2 = CosineAnnealingLR(optimizer, T_max=100)
+# Pick ONE scheduler per optimizer: several schedulers on the same optimizer
+# would all overwrite its learning rate.
 
-# One-cycle policy scheduler
-scheduler3 = OneCycleLR(optimizer, max_lr=0.01, steps_per_epoch=len(train_loader), epochs=10)
+# Step decay: multiply the LR by 0.1 every 30 epochs
+# scheduler = StepLR(optimizer, step_size=30, gamma=0.1)
 
-# Usage in training loop
+# Cosine annealing over the whole run
+scheduler = CosineAnnealingLR(optimizer, T_max=num_epochs)
+
+# Usage in training loop: epoch-based schedulers step once per epoch
 for epoch in range(num_epochs):
-    train(...)
-    validate(...)
+    model.train()
+    for inputs, targets in dataloader:
+        inputs, targets = inputs.to(device), targets.to(device)
+        optimizer.zero_grad()
+        loss = criterion(model(inputs), targets)
+        loss.backward()
+        optimizer.step()
     scheduler.step()  # Update learning rate
-    
+
     # Print current learning rate
-    current_lr = optimizer.param_groups[0]['lr']
+    current_lr = optimizer.param_groups[0]["lr"]
     print(f"Epoch {epoch}, LR: {current_lr:.6f}")
+```
+
+`OneCycleLR` is different: it changes the learning rate on every batch, so create it with the number of steps and call `scheduler.step()` right after each `optimizer.step()`, inside the batch loop:
+
+```python
+scheduler = OneCycleLR(
+    optimizer, max_lr=0.01, steps_per_epoch=len(dataloader), epochs=num_epochs
+)
 ```
 
 ---

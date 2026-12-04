@@ -1,5 +1,4 @@
 ---
-
 author: Obed Macallums
 pubDatetime: 2024-04-27T10:22:00Z
 modDatetime: 2024-04-27T10:00:00Z
@@ -8,15 +7,13 @@ slug: getting-started-with-pytorch
 featured: false
 draft: false
 tags:
-    - pytorch
-    - machine-learning
-    - deep-learning
-    - python
-description:
-    A comprehensive guide to getting started with PyTorch for machine learning and deep learning projects.
-
+  - pytorch
+  - machine-learning
+  - deep-learning
+  - python
+description: A comprehensive guide to getting started with PyTorch for machine learning and deep learning projects.
 ---
-  
+
 ### Comprehensive Guide to PyTorch
 
 PyTorch is an open-source machine learning framework widely used for deep learning applications. Developed by Facebook's AI Research lab, it has grown to become a leading tool in the deep learning community. It’s popular for its simplicity, flexibility, and dynamic computation graph, making it a favorite among researchers and developers alike. With PyTorch, you can create and train complex neural networks efficiently, experiment with new architectures, and leverage GPU acceleration for high-performance computing. This tutorial will introduce you to the basic concepts of PyTorch, providing step-by-step guidance and examples to help you take your first steps in the world of deep learning.
@@ -117,6 +114,12 @@ PyTorch is a Python-based library for numerical computation and deep learning, d
    import torch.optim as optim
 
    optimizer = optim.SGD(model.parameters(), lr=0.01)
+
+   # One training step on a dummy batch for the SimpleModel above
+   x = torch.randn(4, 2)
+   target = torch.randn(4, 1)
+   loss = nn.functional.mse_loss(model(x), target)
+
    optimizer.zero_grad()  # Clear gradients
    loss.backward()        # Backpropagation
    optimizer.step()       # Update weights

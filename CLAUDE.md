@@ -163,4 +163,11 @@ When creating new blog posts, always use the current date in ISO 8601 format for
 
 **IMPORTANT**: When asked to create a new blog post, ALWAYS read the files `src/content/blog/adding-new-post.md` and `src/content/blog/las-format.md` first to understand the proper structure, frontmatter format, and content organization before creating any new post.
 
+### Code Examples Must Work
+
+Every code example in a post must run without errors when a reader copies it:
+- Verify the APIs you use against the library's source code (clone its repository), not only its README.
+- Define every name before it is used; python blocks are read as one script, in order.
+- Run `python3 scripts/check-post-code.py src/content/blog/<slug>.md` (needs `pip install pyflakes pyyaml`) and fix the post until it prints `OK`. Mark intentional fragments with `<!-- code-check: skip -->` on the line before the block, sparingly.
+
 After creating a new blog post, always ask if the "Current Published Posts" list in this CLAUDE.md file should be updated to include the new post title.
