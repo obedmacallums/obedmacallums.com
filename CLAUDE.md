@@ -147,6 +147,7 @@ The following blog posts are currently published on the site (not in draft statu
 • Rendering 3D Gaussian Splats in Open3D 0.20
 • Agent Skills Meet MCP: Exposing Your Python Tools as Reusable Skills
 • Point Cloud Foundation Models: Fine-tuning Sonata and Utonia for Segmentation
+• Training Gaussian Splats from LiDAR with gsplat
 
 ## Blog Post Creation Guidelines
 
