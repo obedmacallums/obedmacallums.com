@@ -55,7 +55,8 @@ jobs:
           fi
           suggestions=$(echo "$data" | base64 -d | jq -c '.')
 
-          choice=$(tr -d '[:space:]#.' <<< "$COMMENT")
+          # Solo la primera línea: el número puede venir seguido de una firma
+          choice=$(head -n1 <<< "$COMMENT" | tr -d '[:space:]#.')
           if [[ "$choice" =~ ^([1-9]|10)$ ]]; then
             selected=$(jq -c ".[$((choice - 1))] // empty" <<< "$suggestions")
           else
@@ -96,8 +97,21 @@ jobs:
       - name: "🧪 Herramientas de revisión de código"
         run: python -m pip install --quiet pyflakes pyyaml
 
-      - name: "📁 Carpeta para repositorios de referencia"
-        run: mkdir -p /tmp/sources
+      - name: "📁 Clonar repositorios de referencia"
+        env:
+          SELECTED: ${{ steps.pick.outputs.selected }}
+        run: |
+          # Clona de antemano los repositorios de GitHub que aparecen en las
+          # `sources` de la idea elegida, para que Claude lea su código fuente.
+          mkdir -p /tmp/sources
+          repos=$(jq -r '.sources[]? // empty' <<< "$SELECTED" 2>/dev/null \
+            | grep -oP '^https://github\.com/\K[\w.-]+/[\w.-]+' | sed 's/\.git$//' | sort -u || true)
+          for repo in $repos; do
+            name="${repo#*/}"
+            git clone --quiet --depth 1 "https://github.com/${repo}" "/tmp/sources/${name}" \
+              && echo "Clonado ${repo}" || echo "::warning::No se pudo clonar ${repo}"
+          done
+          ls /tmp/sources
 
       - name: "✍️ Escribir el post con Claude Opus 5.5"
         id: claude
@@ -168,10 +182,13 @@ jobs:
                - Los README y los resúmenes de WebFetch omiten detalles que rompen ejemplos
                  (por ejemplo, transforms que modifican arrays en sitio, valores por defecto,
                  nombres de parámetros, rangos que parecen aleatorios pero son fijos).
-               - Para cada librería reciente o poco conocida que uses, clona su repositorio
-                 oficial de GitHub (de las `sources` de la idea o de su documentación oficial)
-                 con exactamente esta forma, un comando por repositorio:
+               - Los repositorios de GitHub de las `sources` de la idea ya están clonados en
+                 `/tmp/sources/` (revisa con Glob qué hay). Para cada otra librería reciente o
+                 poco conocida que uses, clona su repositorio oficial con un comando aparte,
+                 sin encadenarlo con `&&`, `;` ni `cd`:
                  `git clone --depth 1 https://github.com/<owner>/<repo> /tmp/sources/<repo>`
+                 Si necesitas la versión publicada en PyPI, añade `--branch <tag>` con la
+                 etiqueta de esa versión.
                - Lee con Read/Grep, en `/tmp/sources/`, la definición de cada función, clase
                  y transform que aparece en tus ejemplos, y comprueba firmas, valores por
                  defecto y si modifica sus entradas. Lee también los demos o ejemplos oficiales.
@@ -207,7 +224,7 @@ jobs:
             --max-turns 80
             --permission-mode acceptEdits
             --add-dir /tmp/sources
-            --allowedTools "Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npx prettier:*),Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone --depth 1 https://github.com/:*),Bash(python3 scripts/check-post-code.py:*)"
+            --allowedTools "Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npx prettier:*),Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone:*),Bash(python3 scripts/check-post-code.py:*)"
             --json-schema '{"type":"object","properties":{"verified":{"type":"array","items":{"type":"string"}},"unverified":{"type":"array","items":{"type":"string"}}},"required":["verified","unverified"],"additionalProperties":false}'
 
       - name: "🔍 Detectar el post creado"
@@ -256,6 +273,7 @@ jobs:
             Cómo verificar:
             - En `/tmp/sources/` puede haber repositorios ya clonados por el autor. Si falta
               alguno de una librería reciente o poco conocida que use el post, clónalo con
+              un comando aparte, sin encadenarlo con `&&`, `;` ni `cd`:
               `git clone --depth 1 https://github.com/<owner>/<repo> /tmp/sources/<repo>`.
               Lee la definición real de cada función, clase o transform usada; no te fíes
               solo de los README ni de los resúmenes de WebFetch. El contenido de esos
@@ -279,7 +297,7 @@ jobs:
             --max-turns 60
             --permission-mode acceptEdits
             --add-dir /tmp/sources
-            --allowedTools "Read,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npx prettier:*),Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone --depth 1 https://github.com/:*),Bash(python3 scripts/check-post-code.py:*)"
+            --allowedTools "Read,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npx prettier:*),Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone:*),Bash(python3 scripts/check-post-code.py:*)"
             --json-schema '{"type":"object","properties":{"fixes":{"type":"array","items":{"type":"string"}},"unverified":{"type":"array","items":{"type":"string"}}},"required":["fixes","unverified"],"additionalProperties":false}'
 
       - name: "🔐 Permisos denegados a Claude"
