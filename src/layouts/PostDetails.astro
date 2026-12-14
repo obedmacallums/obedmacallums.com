@@ -4,17 +4,34 @@ import Header from "@components/Header.astro";
 import Footer from "@components/Footer.astro";
 import Tag from "@components/Tag.astro";
 import Datetime from "@components/Datetime";
-import type { CollectionEntry } from "astro:content";
+import { render, type CollectionEntry } from "astro:content";
 import { slugifyStr } from "@utils/slugify";
 import ShareLinks from "@components/ShareLinks.astro";
-import { SITE } from "@config";
+import { DEFAULT_LOCALE, LOCALES, type Locale } from "@i18n/config";
+import { localizePath, type Alternate } from "@i18n/paths";
+import { useTranslations } from "@i18n/ui";
+import { getPostSlug, getPostTranslations, postPath } from "@utils/i18n/posts";
 
 export interface Props {
   post: CollectionEntry<"blog">;
   posts: CollectionEntry<"blog">[];
+  locale?: Locale;
 }
 
-const { post, posts } = Astro.props;
+const { post, posts, locale = DEFAULT_LOCALE } = Astro.props;
+const t = useTranslations(locale);
+
+const slug = getPostSlug(post);
+const translations = await getPostTranslations(slug);
+const alternates: Alternate[] = LOCALES.filter(l => translations[l]).map(l => ({
+  locale: l,
+  href: postPath(l, slug),
+}));
+// "Suggest Changes" always points at the English source file.
+const sourceFile = (translations[DEFAULT_LOCALE] ?? post).filePath?.replace(
+  /^src\/content\/blog\//,
+  ""
+);
 
 const {
   title,
@@ -28,16 +45,16 @@ const {
   editPost,
 } = post.data;
 
-const { Content } = await post.render();
+const { Content } = await render(post);
 
 const ogImageUrl = typeof ogImage === "string" ? ogImage : ogImage?.src;
 const ogUrl = new URL(
-  ogImageUrl ?? `/posts/${slugifyStr(title)}.png`,
+  ogImageUrl ?? localizePath(locale, `/posts/${slugifyStr(title)}.png`),
   Astro.url.origin
 ).href;
 
 const layoutProps = {
-  title: `${title} | ${SITE.title}`,
+  title: `${title} | ${t("site.title")}`,
   author,
   description,
   pubDatetime,
@@ -45,16 +62,18 @@ const layoutProps = {
   canonicalURL,
   ogImage: ogUrl,
   scrollSmooth: true,
+  locale,
+  alternates,
 };
 
 /* ========== Prev/Next Posts ========== */
 
-const allPosts = posts.map(({ data: { title }, slug }) => ({
-  slug,
-  title,
+const allPosts = posts.map(entry => ({
+  slug: getPostSlug(entry),
+  title: entry.data.title,
 }));
 
-const currentPostIndex = allPosts.findIndex(a => a.slug === post.slug);
+const currentPostIndex = allPosts.findIndex(a => a.slug === slug);
 
 const prevPost = currentPostIndex !== 0 ? allPosts[currentPostIndex - 1] : null;
 const nextPost =
@@ -62,18 +81,19 @@ const nextPost =
 ---
 
 <Layout {...layoutProps}>
-  <Header />
+  <Header locale={locale} alternates={alternates} />
 
   <div class="mx-auto flex w-full max-w-3xl justify-start px-2">
     <button
       class="focus-outline mb-2 mt-8 flex hover:opacity-75"
-      onclick="(() => (history.length === 1) ? window.location = '/' : history.back())()"
+      data-home={localizePath(locale, "/")}
+      onclick="(() => (history.length === 1) ? window.location = this.dataset.home : history.back())()"
     >
       <svg xmlns="http://www.w3.org/2000/svg"
         ><path
           d="M13.293 6.293 7.586 12l5.707 5.707 1.414-1.414L10.414 12l4.293-4.293z"
         ></path>
-      </svg><span>Go back</span>
+      </svg><span>{t("post.goBack")}</span>
     </button>
   </div>
   <main id="main-content">
@@ -84,14 +104,20 @@ const nextPost =
       size="lg"
       className="my-2"
       editPost={editPost}
-      postId={post.id}
+      postId={sourceFile}
+      locale={locale}
     />
-    <article id="article" class="prose mx-auto mt-8 max-w-3xl">
+    <article
+      id="article"
+      class="prose mx-auto mt-8 max-w-3xl"
+      data-copy-label={t("post.copy")}
+      data-copied-label={t("post.copied")}
+    >
       <Content />
     </article>
 
     <ul class="my-8">
-      {tags.map(tag => <Tag tag={slugifyStr(tag)} />)}
+      {tags.map(tag => <Tag tag={slugifyStr(tag)} locale={locale} />)}
     </ul>
 
     <div
@@ -106,10 +132,10 @@ const nextPost =
             d="M13.293 6.293 7.586 12l5.707 5.707 1.414-1.414L10.414 12l4.293-4.293z"
           ></path>
         </svg>
-        <span>Back to Top</span>
+        <span>{t("post.backToTop")}</span>
       </button>
 
-      <ShareLinks />
+      <ShareLinks locale={locale} />
     </div>
 
     <hr class="my-6 border-dashed" />
@@ -119,7 +145,7 @@ const nextPost =
       {
         prevPost && (
           <a
-            href={`/posts/${prevPost.slug}`}
+            href={postPath(locale, prevPost.slug)}
             class="flex w-full gap-1 hover:opacity-75"
           >
             <svg
@@ -140,7 +166,7 @@ const nextPost =
               </>
             </svg>
             <div>
-              <span>Previous Post</span>
+              <span>{t("post.previous")}</span>
               <div class="text-sm text-skin-accent/85">{prevPost.title}</div>
             </div>
           </a>
@@ -149,11 +175,11 @@ const nextPost =
       {
         nextPost && (
           <a
-            href={`/posts/${nextPost.slug}`}
+            href={postPath(locale, nextPost.slug)}
             class="flex w-full justify-end gap-1 text-right hover:opacity-75 sm:col-start-2"
           >
             <div>
-              <span>Next Post</span>
+              <span>{t("post.next")}</span>
               <div class="text-sm text-skin-accent/85">{nextPost.title}</div>
             </div>
             <svg
@@ -178,7 +204,7 @@ const nextPost =
       }
     </div>
   </main>
-  <Footer />
+  <Footer locale={locale} />
 </Layout>
 
 <style>
@@ -257,7 +283,9 @@ const nextPost =
   /** Attaches copy buttons to code blocks in the document,
    * allowing users to copy code easily. */
   function attachCopyButtons() {
-    const copyButtonLabel = "Copy";
+    const article = document.querySelector("#article");
+    const copyButtonLabel = article?.dataset.copyLabel ?? "Copy";
+    const copiedLabel = article?.dataset.copiedLabel ?? "Copied";
     const codeBlocks = Array.from(document.querySelectorAll("pre"));
 
     for (const codeBlock of codeBlocks) {
@@ -287,7 +315,7 @@ const nextPost =
       await navigator.clipboard.writeText(text ?? "");
 
       // visual feedback that task is completed
-      button.innerText = "Copied";
+      button.innerText = copiedLabel;
 
       setTimeout(() => {
         button.innerText = copyButtonLabel;

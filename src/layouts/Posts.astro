@@ -5,30 +5,45 @@ import Header from "@components/Header.astro";
 import Footer from "@components/Footer.astro";
 import Pagination from "@components/Pagination.astro";
 import Card from "@components/Card";
-import { SITE } from "@config";
 import type { Page } from "astro";
 import type { CollectionEntry } from "astro:content";
+import { DEFAULT_LOCALE, type Locale } from "@i18n/config";
+import { alternatesFor } from "@i18n/paths";
+import { useTranslations } from "@i18n/ui";
+import { getPostSlug, postPath } from "@utils/i18n/posts";
 
 export interface Props {
   page: Page<CollectionEntry<"blog">>;
+  locale?: Locale;
 }
 
-const { page } = Astro.props;
+const { page, locale = DEFAULT_LOCALE } = Astro.props;
+const t = useTranslations(locale);
+// Only the first page is guaranteed to exist in every locale.
+const alternates = page.currentPage === 1 ? alternatesFor("/posts/") : [];
 ---
 
-<Layout title={`Posts | ${SITE.title}`}>
-  <Header activeNav="posts" />
-  <Main pageTitle="Posts" pageDesc="All the articles I've posted.">
+<Layout
+  title={`${t("nav.posts")} | ${t("site.title")}`}
+  locale={locale}
+  alternates={alternates}
+>
+  <Header activeNav="posts" locale={locale} alternates={alternates} />
+  <Main pageTitle={t("nav.posts")} pageDesc={t("posts.desc")}>
     <ul>
       {
-        page.data.map(({ data, slug }) => (
-          <Card href={`/posts/${slug}/`} frontmatter={data} />
+        page.data.map(post => (
+          <Card
+            href={postPath(locale, getPostSlug(post))}
+            frontmatter={post.data}
+            locale={locale}
+          />
         ))
       }
     </ul>
   </Main>
 
-  <Pagination {page} />
+  <Pagination {page} locale={locale} />
 
-  <Footer noMarginTop={page.lastPage > 1} />
+  <Footer noMarginTop={page.lastPage > 1} locale={locale} />
 </Layout>

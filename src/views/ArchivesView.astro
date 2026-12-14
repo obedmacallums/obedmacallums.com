@@ -1,0 +1,81 @@
+---
+import Card from "@components/Card";
+import Footer from "@components/Footer.astro";
+import Header from "@components/Header.astro";
+import Layout from "@layouts/Layout.astro";
+import Main from "@layouts/Main.astro";
+import getPostsByGroupCondition from "@utils/getPostsByGroupCondition";
+import { LOCALE_META, type Locale } from "@i18n/config";
+import { alternatesFor } from "@i18n/paths";
+import { useTranslations } from "@i18n/ui";
+import { getLocalePosts, getPostSlug, postPath } from "@utils/i18n/posts";
+import postFilter from "@utils/postFilter";
+
+export interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+const alternates = alternatesFor("/archives/");
+
+const posts = (await getLocalePosts(locale)).filter(postFilter);
+
+const monthName = (month: string) => {
+  const name = new Date(2000, Number(month) - 1, 1).toLocaleString(
+    LOCALE_META[locale].dateLocale,
+    { month: "long" }
+  );
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+---
+
+<Layout
+  title={`${t("nav.archives")} | ${t("site.title")}`}
+  locale={locale}
+  alternates={alternates}
+>
+  <Header activeNav="archives" locale={locale} alternates={alternates} />
+  <Main pageTitle={t("nav.archives")} pageDesc={t("archives.desc")}>
+    {
+      Object.entries(
+        getPostsByGroupCondition(posts, post =>
+          post.data.pubDatetime.getFullYear()
+        )
+      )
+        .sort(([yearA], [yearB]) => Number(yearB) - Number(yearA))
+        .map(([year, yearGroup]) => (
+          <div>
+            <span class="text-2xl font-bold">{year}</span>
+            <sup class="text-sm">{yearGroup.length}</sup>
+            {Object.entries(
+              getPostsByGroupCondition(
+                yearGroup,
+                post => post.data.pubDatetime.getMonth() + 1
+              )
+            )
+              .sort(([monthA], [monthB]) => Number(monthB) - Number(monthA))
+              .map(([month, monthGroup]) => (
+                <div class="flex flex-col sm:flex-row">
+                  <div class="mt-6 min-w-36 text-lg sm:my-6">
+                    <span class="font-bold">{monthName(month)}</span>
+                    <sup class="text-xs">{monthGroup.length}</sup>
+                  </div>
+                  <ul>
+                    {monthGroup.map(post => (
+                      <Card
+                        href={postPath(locale, getPostSlug(post))}
+                        frontmatter={post.data}
+                        locale={locale}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+          </div>
+        ))
+    }
+  </Main>
+
+  <Footer locale={locale} />
+</Layout>

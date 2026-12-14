@@ -13,11 +13,11 @@ jobs:
   build:
     name: Code standards & build
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
 
     strategy:
       matrix:
-        node-version: [18.x]
+        node-version: [22.x]
 
     steps:
       - name: "☁️ Checkout repository"
@@ -40,3 +40,8 @@ jobs:
 
       - name: "🚀 Build the project"
         run: npm run build
+
+      - name: "🌐 i18n tests"
+        run: |
+          npm run test:i18n
+          npm run test:dist

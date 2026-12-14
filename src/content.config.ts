@@ -1,9 +1,16 @@
 import { SITE } from "@config";
 import { glob } from "astro/loaders";
-import { defineCollection, z } from "astro:content";
+import { defineCollection } from "astro:content";
+import { z } from "astro/zod";
+
+// Set by scripts/i18n/stamp.mjs on generated translations.
+const translationFields = {
+  translationOf: z.string().optional(),
+  sourceHash: z.string().optional(),
+  translatedAt: z.string().optional(),
+};
 
 const blog = defineCollection({
-  type: "content_layer",
   loader: glob({ pattern: "**/*.md", base: "./src/content/blog" }),
   schema: ({ image }) =>
     z.object({
@@ -30,7 +37,17 @@ const blog = defineCollection({
           appendFilePath: z.boolean().optional(),
         })
         .optional(),
+      ...translationFields,
     }),
 });
 
-export const collections = { blog };
+const pages = defineCollection({
+  loader: glob({ pattern: "**/*.md", base: "./src/content/pages" }),
+  schema: z.object({
+    title: z.string(),
+    description: z.string().optional(),
+    ...translationFields,
+  }),
+});
+
+export const collections = { blog, pages };

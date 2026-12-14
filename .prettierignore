@@ -11,3 +11,6 @@
 !.prettierrc
 !eslint.config.mjs
 !README.md
+# Blog posts (English and generated translations) are prose with code
+# samples; Prettier would rewrite the published code blocks.
+src/content/blog/

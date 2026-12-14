@@ -83,7 +83,7 @@ jobs:
       - name: "🔧 Setup Node.js"
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 22.x
           cache: "npm"
 
       - name: "📦 Install dependencies"
@@ -219,6 +219,8 @@ jobs:
             9. No modifiques ningún otro archivo del repositorio (lo clonado en
                `/tmp/sources/` no cuenta). No hagas commits, push, ramas ni PRs:
                el workflow se encarga de eso.
+            8. No crees traducciones (`src/content/blog/es/`, `src/content/blog/pt/`):
+               el workflow de deploy las genera automáticamente al publicar.
           claude_args: |
             --model claude-opus-5-5
             --max-turns 80

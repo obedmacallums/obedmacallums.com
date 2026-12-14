@@ -1,15 +1,35 @@
 ---
-// Remove current url path and remove trailing slash if exists
-const currentUrlPath = Astro.url.pathname.replace(/\/+$/, "");
+import { getLocaleFromPath, localizePath, stripLocale } from "@i18n/paths";
+import { useTranslations, type UIKey } from "@i18n/ui";
+
+const locale = getLocaleFromPath(Astro.url.pathname);
+const t = useTranslations(locale);
+
+// Remove locale prefix and trailing slash
+const currentUrlPath = stripLocale(Astro.url.pathname).replace(/\/+$/, "");
 
 // Get url array from path
 // eg: /tags/tailwindcss => ['tags', 'tailwindcss']
 const breadcrumbList = currentUrlPath.split("/").slice(1);
 
+const sectionLabels: Record<string, UIKey> = {
+  posts: "nav.posts",
+  tags: "nav.tags",
+  about: "nav.about",
+  archives: "nav.archives",
+  search: "nav.search",
+};
+const label = (segment: string) =>
+  segment in sectionLabels ? t(sectionLabels[segment]) : segment;
+
 // if breadcrumb is Home > Posts > 1 <etc>
 // replace Posts with Posts (page number)
 breadcrumbList[0] === "posts" &&
-  breadcrumbList.splice(0, 2, `Posts (page ${breadcrumbList[1] || 1})`);
+  breadcrumbList.splice(
+    0,
+    2,
+    t("breadcrumb.postsPage", { page: breadcrumbList[1] || 1 })
+  );
 
 // if breadcrumb is Home > Tags > [tag] > [page] <etc>
 // replace [tag] > [page] with [tag] (page number)
@@ -19,7 +39,9 @@ breadcrumbList[0] === "tags" &&
     1,
     3,
     `${breadcrumbList[1]} ${
-      Number(breadcrumbList[2]) === 1 ? "" : "(page " + breadcrumbList[2] + ")"
+      Number(breadcrumbList[2]) === 1
+        ? ""
+        : t("breadcrumb.page", { page: breadcrumbList[2] })
     }`
   );
 ---
@@ -27,7 +49,7 @@ breadcrumbList[0] === "tags" &&
 <nav class="breadcrumb" aria-label="breadcrumb">
   <ul>
     <li>
-      <a href="/">Home</a>
+      <a href={localizePath(locale, "/")}>{t("nav.home")}</a>
       <span aria-hidden="true">&raquo;</span>
     </li>
     {
@@ -39,12 +61,14 @@ breadcrumbList[0] === "tags" &&
               aria-current="page"
             >
               {/* make the last part lowercase in Home > Tags > some-tag */}
-              {decodeURIComponent(breadcrumb)}
+              {label(decodeURIComponent(breadcrumb))}
             </span>
           </li>
         ) : (
           <li>
-            <a href={`/${breadcrumb}/`}>{breadcrumb}</a>
+            <a href={localizePath(locale, `/${breadcrumb}/`)}>
+              {label(breadcrumb)}
+            </a>
             <span aria-hidden="true">&raquo;</span>
           </li>
         )

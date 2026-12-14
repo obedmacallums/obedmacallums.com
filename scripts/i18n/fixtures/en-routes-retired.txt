@@ -1,0 +1,4 @@
+# English routes removed on purpose (a deleted or drafted post, a tag no
+# longer used, a pagination page that no longer exists). One dist path per
+# line, as in en-routes.txt. Anything in en-routes.txt that disappears from
+# the build without being listed here fails `npm run test:dist`.

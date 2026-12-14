@@ -1,7 +1,10 @@
 ---
-import { LOCALE, SITE } from "@config";
+import { SITE } from "@config";
+import { DEFAULT_LOCALE, LOCALE_META, type Locale } from "@i18n/config";
+import { localizePath, type Alternate } from "@i18n/paths";
+import { useTranslations } from "@i18n/ui";
 import "@styles/base.css";
-import { ViewTransitions } from "astro:transitions";
+import { ClientRouter } from "astro:transitions";
 
 const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION;
 
@@ -15,14 +18,25 @@ export interface Props {
   pubDatetime?: Date;
   modDatetime?: Date | null;
   scrollSmooth?: boolean;
+  locale?: Locale;
+  /** Equivalent pages in other locales (relative hrefs), including this one. */
+  alternates?: Alternate[];
 }
 
+const { locale = DEFAULT_LOCALE, alternates: allAlternates = [] } = Astro.props;
+// hreflang only makes sense when the page exists in more than one language.
+const alternates = allAlternates.length > 1 ? allAlternates : [];
+const t = useTranslations(locale);
+
 const {
-  title = SITE.title,
+  title = t("site.title"),
   author = SITE.author,
   profile = SITE.profile,
-  description = SITE.desc,
-  ogImage = SITE.ogImage,
+  description = t("site.desc"),
+  // Translated pages default to their own generated site image.
+  ogImage = locale === DEFAULT_LOCALE
+    ? SITE.ogImage
+    : localizePath(locale, "/og.png"),
   canonicalURL = new URL(Astro.url.pathname, Astro.site).href,
   pubDatetime,
   modDatetime,
@@ -34,9 +48,13 @@ const socialImageURL = new URL(
   Astro.url.origin
 ).href;
 
+const absolute = (href: string) => new URL(href, Astro.site).href;
+const defaultAlternate = alternates.find(a => a.locale === DEFAULT_LOCALE);
+
 const structuredData = {
   "@context": "https://schema.org",
   "@type": "BlogPosting",
+  inLanguage: LOCALE_META[locale].langTag,
   headline: `${title}`,
   image: `${socialImageURL}`,
   datePublished: `${pubDatetime?.toISOString()}`,
@@ -53,7 +71,7 @@ const structuredData = {
 
 <!doctype html>
 <html
-  lang=`${LOCALE.lang ?? "en"}`
+  lang={LOCALE_META[locale].langTag}
   class={`${scrollSmooth && "scroll-smooth"}`}
 >
   <head>
@@ -70,11 +88,42 @@ const structuredData = {
     <meta name="author" content={author} />
     <link rel="sitemap" href="/sitemap-index.xml" />
 
+    <!-- Alternate languages -->
+    {
+      alternates.map(({ locale: altLocale, href }) => (
+        <link
+          rel="alternate"
+          hreflang={LOCALE_META[altLocale].hreflang}
+          href={absolute(href)}
+        />
+      ))
+    }
+    {
+      defaultAlternate && (
+        <link
+          rel="alternate"
+          hreflang="x-default"
+          href={absolute(defaultAlternate.href)}
+        />
+      )
+    }
+
     <!-- Open Graph / Facebook -->
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonicalURL} />
     <meta property="og:image" content={socialImageURL} />
+    <meta property="og:locale" content={LOCALE_META[locale].ogLocale} />
+    {
+      alternates
+        .filter(a => a.locale !== locale)
+        .map(a => (
+          <meta
+            property="og:locale:alternate"
+            content={LOCALE_META[a.locale].ogLocale}
+          />
+        ))
+    }
 
     <!-- Article Published/Modified time -->
     {
@@ -104,7 +153,7 @@ const structuredData = {
     <!-- Google JSON-LD Structured data -->
     <script
       type="application/ld+json"
-      set:html={JSON.stringify(structuredData)}
+      set:html={JSON.stringify(structuredData).replace(/</g, "\\u003c")}
     />
 
     <!-- Google Font -->
@@ -132,9 +181,10 @@ const structuredData = {
       )
     }
 
-    <ViewTransitions />
+    <ClientRouter />
 
     <script is:inline src="/toggle-theme.js" async></script>
+    <slot name="head" />
   </head>
   <body>
     <slot />

@@ -1,0 +1,36 @@
+---
+import Header from "@components/Header.astro";
+import Footer from "@components/Footer.astro";
+import Layout from "@layouts/Layout.astro";
+import Main from "@layouts/Main.astro";
+import Tag from "@components/Tag.astro";
+import getUniqueTags from "@utils/getUniqueTags";
+import type { Locale } from "@i18n/config";
+import { alternatesFor } from "@i18n/paths";
+import { useTranslations } from "@i18n/ui";
+import { getLocalePosts } from "@utils/i18n/posts";
+
+export interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+const alternates = alternatesFor("/tags/");
+
+const tags = getUniqueTags(await getLocalePosts(locale));
+---
+
+<Layout
+  title={`${t("nav.tags")} | ${t("site.title")}`}
+  locale={locale}
+  alternates={alternates}
+>
+  <Header activeNav="tags" locale={locale} alternates={alternates} />
+  <Main pageTitle={t("nav.tags")} pageDesc={t("tags.desc")}>
+    <ul>
+      {tags.map(({ tag }) => <Tag {tag} size="lg" locale={locale} />)}
+    </ul>
+  </Main>
+  <Footer locale={locale} />
+</Layout>

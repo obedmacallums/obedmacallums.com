@@ -1,0 +1,50 @@
+---
+import { LOCALES, LOCALE_META, type Locale } from "@i18n/config";
+import { localizePath, type Alternate } from "@i18n/paths";
+import { useTranslations } from "@i18n/ui";
+
+export interface Props {
+  locale: Locale;
+  alternates?: Alternate[];
+}
+
+const { locale, alternates = [] } = Astro.props;
+const t = useTranslations(locale);
+
+// Pages without an equivalent in a locale link to that locale's home page.
+const links = LOCALES.map(code => ({
+  code,
+  href:
+    alternates.find(a => a.locale === code)?.href ?? localizePath(code, "/"),
+}));
+---
+
+<div class="language-switcher" role="group" aria-label={t("nav.language")}>
+  {
+    links.map(({ code, href }) => (
+      <a
+        href={href}
+        hreflang={LOCALE_META[code].hreflang}
+        lang={LOCALE_META[code].langTag}
+        title={LOCALE_META[code].label}
+        class={code === locale ? "active" : ""}
+        aria-current={code === locale ? "true" : undefined}
+      >
+        {LOCALE_META[code].short}
+      </a>
+    ))
+  }
+</div>
+
+<style>
+  /* Segmented pill: all languages visible, the active one filled. */
+  .language-switcher {
+    @apply inline-flex items-center rounded-full border border-skin-fill/20 p-0.5 text-[13px] font-medium leading-none;
+  }
+  .language-switcher a {
+    @apply rounded-full px-2.5 py-2 opacity-75 transition-colors hover:text-skin-accent hover:opacity-100;
+  }
+  .language-switcher a.active {
+    @apply bg-skin-accent text-skin-inverted opacity-100 hover:text-skin-inverted;
+  }
+</style>

@@ -1,0 +1,38 @@
+{
+  "defaultLocale": "en",
+  "locales": {
+    "en": {
+      "label": "English",
+      "short": "EN",
+      "langTag": "en",
+      "hreflang": "en",
+      "dateLocale": "en-EN",
+      "ogLocale": "en_US",
+      "tocHeading": "Table of Contents",
+      "tocSummary": "Open {heading}",
+      "promptName": "English"
+    },
+    "es": {
+      "label": "Español",
+      "short": "ES",
+      "langTag": "es-419",
+      "hreflang": "es",
+      "dateLocale": "es-419",
+      "ogLocale": "es_LA",
+      "tocHeading": "Tabla de contenidos",
+      "tocSummary": "Abrir tabla de contenidos",
+      "promptName": "neutral Latin American Spanish (es-419): use \"computadora\" and \"ustedes\", no voseo, no Spain-specific vocabulary"
+    },
+    "pt": {
+      "label": "Português",
+      "short": "PT",
+      "langTag": "pt-BR",
+      "hreflang": "pt",
+      "dateLocale": "pt-BR",
+      "ogLocale": "pt_BR",
+      "tocHeading": "Índice",
+      "tocSummary": "Abrir índice",
+      "promptName": "Brazilian Portuguese (pt-BR)"
+    }
+  }
+}

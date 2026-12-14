@@ -30,3 +30,6 @@ pnpm-debug.log*
 !.yarn/sdks
 !.yarn/versions
 .pnp.*
+
+# translation staging (CI)
+.i18n-out/
