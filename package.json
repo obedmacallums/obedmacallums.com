@@ -10,7 +10,9 @@
     "astro": "astro",
     "format:check": "prettier --check . --plugin=prettier-plugin-astro",
     "format": "prettier --write . --plugin=prettier-plugin-astro",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:i18n": "node --test scripts/i18n/lib.test.mjs",
+    "test:dist": "node --test scripts/i18n/dist.test.mjs"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.3",
@@ -37,7 +39,9 @@
     "astro-eslint-parser": "^1.0.3",
     "eslint": "^9.10.0",
     "eslint-plugin-astro": "^1.2.4",
+    "github-slugger": "^2.0.0",
     "globals": "^15.9.0",
+    "gray-matter": "^4.0.3",
     "prettier": "^3.3.3",
     "prettier-plugin-astro": "^0.14.1",
     "prettier-plugin-tailwindcss": "^0.6.6",
