@@ -1,9 +1,13 @@
 import satori from "satori";
 import type { CollectionEntry } from "astro:content";
-import { SITE } from "@config";
+import { useTranslations } from "@i18n/ui";
+import { getEntryLocale } from "@utils/i18n/posts";
 import loadGoogleFonts, { type FontOptions } from "../loadGoogleFont";
 
 export default async (post: CollectionEntry<"blog">) => {
+  const t = useTranslations(getEntryLocale(post));
+  const siteTitle = t("site.title");
+  const by = t("og.by");
   return satori(
     <div
       style={{
@@ -74,7 +78,7 @@ export default async (post: CollectionEntry<"blog">) => {
             }}
           >
             <span>
-              by{" "}
+              {by}{" "}
               <span
                 style={{
                   color: "transparent",
@@ -88,7 +92,7 @@ export default async (post: CollectionEntry<"blog">) => {
             </span>
 
             <span style={{ overflow: "hidden", fontWeight: "bold" }}>
-              {SITE.title}
+              {siteTitle}
             </span>
           </div>
         </div>
@@ -99,7 +103,7 @@ export default async (post: CollectionEntry<"blog">) => {
       height: 630,
       embedFont: true,
       fonts: (await loadGoogleFonts(
-        post.data.title + post.data.author + SITE.title + "by"
+        post.data.title + post.data.author + siteTitle + by
       )) as FontOptions[],
     }
   );

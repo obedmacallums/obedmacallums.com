@@ -1,0 +1,56 @@
+---
+import Layout from "@layouts/Layout.astro";
+import Main from "@layouts/Main.astro";
+import Header from "@components/Header.astro";
+import Footer from "@components/Footer.astro";
+import SearchBar from "@components/Search";
+import getSortedPosts from "@utils/getSortedPosts";
+import type { Locale } from "@i18n/config";
+import { alternatesFor } from "@i18n/paths";
+import { useTranslations } from "@i18n/ui";
+import { getLocalePosts, getPostSlug } from "@utils/i18n/posts";
+
+export interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+const alternates = alternatesFor("/search/");
+
+// Retrieve all published articles
+const posts = (await getLocalePosts(locale)).filter(({ data }) => !data.draft);
+const sortedPosts = getSortedPosts(posts);
+
+// List of items to search in
+const searchList = sortedPosts.map(post => ({
+  title: post.data.title,
+  description: post.data.description,
+  data: post.data,
+  slug: getPostSlug(post),
+}));
+
+const labels = {
+  search: t("nav.search"),
+  placeholder: t("search.placeholder"),
+  resultsOne: t("search.resultsOne"),
+  resultsMany: t("search.resultsMany"),
+};
+---
+
+<Layout
+  title={`${t("nav.search")} | ${t("site.title")}`}
+  locale={locale}
+  alternates={alternates}
+>
+  <Header activeNav="search" locale={locale} alternates={alternates} />
+  <Main pageTitle={t("nav.search")} pageDesc={t("search.desc")}>
+    <SearchBar
+      client:load
+      searchList={searchList}
+      locale={locale}
+      labels={labels}
+    />
+  </Main>
+  <Footer locale={locale} />
+</Layout>

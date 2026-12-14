@@ -36,3 +36,33 @@ test("English routes are not polluted by locale folders", () => {
     assert.ok(!existsSync(join(DIST, "tags", l)), `/tags/${l}/ exists`);
   }
 });
+
+test("English pages declare lang and hreflang", () => {
+  const html = read("index.html");
+  assert.match(html, /<html[^>]*lang="en"/);
+  assert.match(
+    html,
+    /hreflang="x-default" href="https:\/\/obedmacallums\.com\/"/
+  );
+  assert.match(html, /hreflang="es" href="https:\/\/obedmacallums\.com\/es\/"/);
+  assert.match(html, /hreflang="pt" href="https:\/\/obedmacallums\.com\/pt\/"/);
+});
+
+test("untranslated English post does not announce translations", () => {
+  const html = read("posts/docker-basics/index.html");
+  // A page with no translation declares no alternates at all.
+  assert.doesNotMatch(html, /<link rel="alternate" hreflang=/);
+  assert.match(html, /href="\/es\/"[^>]*>\s*ES\s*</);
+});
+
+test("English UI copy is unchanged", () => {
+  const html = read("index.html");
+  for (const s of [
+    "Recent Posts",
+    "All Posts",
+    "Social Links:",
+    "Skip to content",
+  ]) {
+    assert.ok(html.includes(s), s);
+  }
+});

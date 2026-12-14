@@ -1,17 +1,10 @@
 import type { APIRoute } from "astro";
-import { getCollection, type CollectionEntry } from "astro:content";
+import type { CollectionEntry } from "astro:content";
 import { generateOgImageForPost } from "@utils/generateOgImages";
-import { slugifyStr } from "@utils/slugify";
+import { postOgPaths } from "@utils/i18n/routes";
 
 export async function getStaticPaths() {
-  const posts = await getCollection("blog").then(p =>
-    p.filter(({ data }) => !data.draft && !data.ogImage)
-  );
-
-  return posts.map(post => ({
-    params: { slug: slugifyStr(post.data.title) },
-    props: post,
-  }));
+  return postOgPaths("en");
 }
 
 export const GET: APIRoute = async ({ props }) =>

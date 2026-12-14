@@ -1,5 +1,6 @@
 import { SITE } from "@config";
 import { LOCALE_META, type Locale } from "@i18n/config";
+import { useTranslations } from "@i18n/ui";
 import type { CollectionEntry } from "astro:content";
 
 interface DatetimesProps {
@@ -11,6 +12,7 @@ interface DatetimesProps {
 interface EditPostProps {
   editPost?: CollectionEntry<"blog">["data"]["editPost"];
   postId?: CollectionEntry<"blog">["id"];
+  text?: string;
 }
 
 interface Props extends DatetimesProps, EditPostProps {
@@ -27,6 +29,7 @@ export default function Datetime({
   postId,
   locale = "en",
 }: Props) {
+  const t = useTranslations(locale);
   return (
     <div
       className={`flex items-center space-x-2 opacity-80 ${className}`.trim()}
@@ -43,10 +46,10 @@ export default function Datetime({
       </svg>
       {modDatetime && modDatetime > pubDatetime ? (
         <span className={`italic ${size === "sm" ? "text-sm" : "text-base"}`}>
-          Updated:
+          {t("post.updated")}
         </span>
       ) : (
-        <span className="sr-only">Published:</span>
+        <span className="sr-only">{t("post.published")}</span>
       )}
       <span className={`italic ${size === "sm" ? "text-sm" : "text-base"}`}>
         <FormattedDatetime
@@ -54,7 +57,13 @@ export default function Datetime({
           modDatetime={modDatetime}
           locale={locale}
         />
-        {size === "lg" && <EditPost editPost={editPost} postId={postId} />}
+        {size === "lg" && (
+          <EditPost
+            editPost={editPost}
+            postId={postId}
+            text={t("post.suggestChanges")}
+          />
+        )}
       </span>
     </div>
   );
@@ -66,6 +75,7 @@ const FormattedDatetime = ({
   locale = "en",
 }: DatetimesProps) => {
   const dateLocale = LOCALE_META[locale].dateLocale;
+  const t = useTranslations(locale);
   const myDatetime = new Date(
     modDatetime && modDatetime > pubDatetime ? modDatetime : pubDatetime
   );
@@ -85,13 +95,13 @@ const FormattedDatetime = ({
     <>
       <time dateTime={myDatetime.toISOString()}>{date}</time>
       <span aria-hidden="true"> | </span>
-      <span className="sr-only">&nbsp;at&nbsp;</span>
+      <span className="sr-only">&nbsp;{t("post.at")}&nbsp;</span>
       <span className="text-nowrap">{time}</span>
     </>
   );
 };
 
-const EditPost = ({ editPost, postId }: EditPostProps) => {
+const EditPost = ({ editPost, postId, text }: EditPostProps) => {
   let editPostUrl = editPost?.url ?? SITE?.editPost?.url ?? "";
   const showEditPost = !editPost?.disabled && editPostUrl.length > 0;
   const appendFilePath =
@@ -99,7 +109,7 @@ const EditPost = ({ editPost, postId }: EditPostProps) => {
   if (appendFilePath && postId) {
     editPostUrl += `/${postId}`;
   }
-  const editPostText = editPost?.text ?? SITE?.editPost?.text ?? "Edit";
+  const editPostText = editPost?.text ?? text ?? SITE?.editPost?.text ?? "Edit";
 
   return (
     showEditPost && (

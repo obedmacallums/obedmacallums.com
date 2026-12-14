@@ -1,4 +1,6 @@
 ---
+import { DEFAULT_LOCALE, type Locale } from "@i18n/config";
+import { useTranslations } from "@i18n/ui";
 import Hr from "./Hr.astro";
 import Socials from "./Socials.astro";
 
@@ -6,19 +8,21 @@ const currentYear = new Date().getFullYear();
 
 export interface Props {
   noMarginTop?: boolean;
+  locale?: Locale;
 }
 
-const { noMarginTop = false } = Astro.props;
+const { noMarginTop = false, locale = DEFAULT_LOCALE } = Astro.props;
+const t = useTranslations(locale);
 ---
 
 <footer class={`${noMarginTop ? "" : "mt-auto"}`}>
   <Hr noPadding />
   <div class="footer-wrapper">
-    <Socials centered />
+    <Socials centered locale={locale} />
     <div class="copyright-wrapper">
-      <span>Copyright &#169; {currentYear}</span>
+      <span>{t("footer.copyright")} &#169; {currentYear}</span>
       <span class="separator">&nbsp;|&nbsp;</span>
-      <span>All rights reserved.</span>
+      <span>{t("footer.rights")}</span>
     </div>
   </div>
 </footer>

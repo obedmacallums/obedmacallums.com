@@ -1,6 +1,15 @@
 ---
+import { DEFAULT_LOCALE, type Locale } from "@i18n/config";
+import { useTranslations } from "@i18n/ui";
 import LinkButton from "./LinkButton.astro";
 import socialIcons from "@assets/socialIcons";
+
+export interface Props {
+  locale?: Locale;
+}
+
+const { locale = DEFAULT_LOCALE } = Astro.props;
+const t = useTranslations(locale);
 
 const URL = Astro.url;
 
@@ -8,38 +17,38 @@ const shareLinks = [
   {
     name: "WhatsApp",
     href: "https://wa.me/?text=",
-    linkTitle: `Share this post via WhatsApp`,
+    linkTitle: t("share.via", { network: "WhatsApp" }),
   },
   {
     name: "Facebook",
     href: "https://www.facebook.com/sharer.php?u=",
-    linkTitle: `Share this post on Facebook`,
+    linkTitle: t("share.on", { network: "Facebook" }),
   },
   {
     name: "X",
     href: "https://x.com/intent/post?url=",
-    linkTitle: `Share this post on X`,
+    linkTitle: t("share.on", { network: "X" }),
   },
   {
     name: "Telegram",
     href: "https://t.me/share/url?url=",
-    linkTitle: `Share this post via Telegram`,
+    linkTitle: t("share.via", { network: "Telegram" }),
   },
   {
     name: "Pinterest",
     href: "https://pinterest.com/pin/create/button/?url=",
-    linkTitle: `Share this post on Pinterest`,
+    linkTitle: t("share.on", { network: "Pinterest" }),
   },
   {
     name: "Mail",
-    href: "mailto:?subject=See%20this%20post&body=",
-    linkTitle: `Share this post via email`,
+    href: `mailto:?subject=${encodeURIComponent(t("share.mailSubject"))}&body=`,
+    linkTitle: t("share.email"),
   },
 ] as const;
 ---
 
 <div class={`social-icons`}>
-  <span class="italic">Share this post on:</span>
+  <span class="italic">{t("share.label")}</span>
   <div class="text-center">
     {
       shareLinks.map(social => (

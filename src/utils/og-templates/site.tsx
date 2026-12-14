@@ -1,8 +1,13 @@
 import satori from "satori";
 import { SITE } from "@config";
+import type { Locale } from "@i18n/config";
+import { useTranslations } from "@i18n/ui";
 import loadGoogleFonts, { type FontOptions } from "../loadGoogleFont";
 
-export default async () => {
+export default async (locale: Locale = "en") => {
+  const t = useTranslations(locale);
+  const siteTitle = t("site.title");
+  const siteDesc = t("site.desc");
   return satori(
     <div
       style={{
@@ -65,8 +70,8 @@ export default async () => {
               textAlign: "center",
             }}
           >
-            <p style={{ fontSize: 72, fontWeight: "bold" }}>{SITE.title}</p>
-            <p style={{ fontSize: 28 }}>{SITE.desc}</p>
+            <p style={{ fontSize: 72, fontWeight: "bold" }}>{siteTitle}</p>
+            <p style={{ fontSize: 28 }}>{siteDesc}</p>
           </div>
 
           <div
@@ -90,7 +95,7 @@ export default async () => {
       height: 630,
       embedFont: true,
       fonts: (await loadGoogleFonts(
-        SITE.title + SITE.desc + SITE.website
+        siteTitle + siteDesc + SITE.website
       )) as FontOptions[],
     }
   );
