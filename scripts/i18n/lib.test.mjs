@@ -546,3 +546,111 @@ test("localizeHref points internal links to the locale when the page exists", ()
   assert.equal(localizeHref("https://example.com/posts/x/", "es", has), "https://example.com/posts/x/");
   assert.equal(localizeHref("#local", "es", has), "#local");
 });
+
+// ---------- second review ----------
+
+test("non-YAML frontmatter is rejected without being evaluated", () => {
+  globalThis.__i18nEvaluated = false;
+  const js = goodEs.replace(/^---\n/, "---js\n{ title: (globalThis.__i18nEvaluated = true, 'x') }\n---\n---\n");
+  assert.ok(validateTranslation(mdItem, js, sourceMd, opts).length > 0);
+  write("src/content/blog/es/newer.md", "---js\n{ sourceHash: (globalThis.__i18nEvaluated = true, 'x') }\n---\nx\n");
+  findWork({ root, locales: ["es"], maxPosts: 10 });
+  assert.equal(globalThis.__i18nEvaluated, false);
+});
+
+test("HTML in a translated title or description is rejected", () => {
+  for (const field of ["title", "description"]) {
+    const bad = goodEs.replace(
+      field === "title" ? 'title: "Docker: conceptos básicos"' : 'description: "Aprende Docker"',
+      `${field}: "x</script><script>alert(1)</script>"`
+    );
+    assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), new RegExp(field));
+  }
+});
+
+const richSource = srcWith(
+  [
+    "## Setup",
+    "",
+    "See [the docs](https://docs.example.com/) and ![diagram](/assets/d.png).",
+    "",
+    "```python",
+    'def ping():',
+    '    """Return pong."""',
+    '    return "pong"  # reply',
+    "```",
+    "",
+    "## Usage",
+    "",
+    "Run it. ".repeat(40),
+  ].join("\n")
+);
+const richEs = withBody(
+  goodEs,
+  [
+    "## Configuración",
+    "",
+    "Mira [la documentación](https://docs.example.com/) y ![diagrama](/assets/d.png).",
+    "",
+    "```python",
+    'def ping():',
+    '    """Devuelve pong."""',
+    '    return "pong"  # respuesta',
+    "```",
+    "",
+    "## Uso",
+    "",
+    "Ejecútalo. ".repeat(40),
+  ].join("\n")
+);
+
+test("translated comments and docstrings in code are accepted", () => {
+  assert.deepEqual(validateTranslation(mdItem, richEs, richSource, opts), []);
+});
+
+test("changed code is rejected", () => {
+  const bad = richEs.replace('return "pong"', 'return "ping"');
+  assert.match(validateTranslation(mdItem, bad, richSource, opts).join(), /code/);
+});
+
+test("dropped headings, images or links are rejected", () => {
+  const cases = {
+    heading: richEs.replace("## Uso\n", ""),
+    image: richEs.replace(" y ![diagrama](/assets/d.png)", ""),
+    link: richEs.replace("[la documentación](https://docs.example.com/)", "la documentación"),
+  };
+  for (const [what, bad] of Object.entries(cases)) {
+    assert.ok(validateTranslation(mdItem, bad, richSource, opts).length > 0, what);
+  }
+});
+
+test("a truncated translation is rejected", () => {
+  const bad = richEs.replace("Ejecútalo. ".repeat(40), "Ejecútalo.");
+  assert.match(validateTranslation(mdItem, bad, richSource, opts).join(), /short/);
+});
+
+test("a stamped file that is no longer valid YAML is not written", () => {
+  const flow = goodNewerEs().replace(
+    /^---\n[\s\S]*?\n---\n/,
+    '---\n{author: Obed Macallums, pubDatetime: 2026-02-01T00:00:00Z, title: "Más nuevo", featured: false, draft: false, tags: [docker], description: "Sobre lo nuevo"}\n---\n'
+  );
+  stage("src/content/blog/es/newer.md", flow);
+  const result = apply([newerItem()]);
+  assert.equal(result.stamped.length, 0);
+  assert.ok(!existsSync(join(root, "src/content/blog/es/newer.md")));
+});
+
+test("localizeHref handles nested post ids", () => {
+  const has = slug => slug === "guides/intro";
+  assert.equal(localizeHref("/posts/guides/intro/", "es", has), "/es/posts/guides/intro/");
+  assert.equal(localizeHref("/posts/guides/other/", "es", has), "/posts/guides/other/");
+  assert.equal(localizeHref("/posts/2/", "es", has), "/es/posts/2/");
+});
+
+test("single-quoted docstrings may be translated too", () => {
+  const src = richSource.replace('"""Return pong."""', "'''Return pong.'''");
+  const es = richEs.replace('"""Devuelve pong."""', "'''Devuelve pong.'''");
+  assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
+  const bad = es.replace('return "pong"', 'return "pang"');
+  assert.ok(validateTranslation(mdItem, bad, src, opts).length > 0);
+});

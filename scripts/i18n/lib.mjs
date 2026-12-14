@@ -17,6 +17,31 @@ export const BLOG_DIR = "src/content/blog";
 export const PAGES_DIR = "src/content/pages";
 export const UI_DIR = "src/i18n/ui";
 
+// gray-matter evaluates JavaScript for "---js" frontmatter; translations are
+// untrusted, so only plain "---" YAML is ever parsed.
+const refuseEngine = () => {
+  throw new Error("only YAML frontmatter is allowed");
+};
+const YAML_ONLY = {
+  language: "yaml",
+  engines: {
+    js: refuseEngine,
+    javascript: refuseEngine,
+    coffee: refuseEngine,
+    coffeescript: refuseEngine,
+    cson: refuseEngine,
+  },
+};
+
+/** Frontmatter and body of a Markdown file; rejects non-YAML frontmatter. */
+export const parseFrontmatter = text => {
+  const input = `${text}`; // a fresh string: gray-matter caches by input
+  if (/^\uFEFF?---[^-\r\n]/.test(input)) {
+    throw new Error("frontmatter must open with a plain --- line");
+  }
+  return matter(input, YAML_ONLY);
+};
+
 /** sha256 hex of a text, ignoring CRLF/LF differences between checkouts. */
 export const sha256 = text =>
   createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex");
@@ -62,7 +87,7 @@ const listMarkdownDeep = (dir, prefix = "") =>
 const markdownSources = (root, dir, kind) =>
   listMarkdown(join(root, dir)).map(name => {
     const text = readText(join(root, dir, name));
-    const { data } = matter(text);
+    const { data } = parseFrontmatter(text);
     return {
       kind,
       id: englishPostId(name, data),
@@ -100,7 +125,7 @@ export const readTargetHash = (root, kind, target) => {
   if (!existsSync(path)) return null;
   try {
     if (kind === "ui") return JSON.parse(readText(path))._sourceHash ?? null;
-    return matter(readText(path)).data.sourceHash ?? null;
+    return parseFrontmatter(readText(path)).data.sourceHash ?? null;
   } catch {
     return null; // unreadable translations are simply redone
   }
@@ -173,8 +198,7 @@ const placeholders = text =>
   [...String(text).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(",");
 
 const parseMarkdown = text => {
-  // gray-matter caches by input; copy the string so a failed parse is retried.
-  const parsed = matter(`${text}`, {});
+  const parsed = parseFrontmatter(text);
   return { data: parsed.data, body: parsed.content };
 };
 
@@ -220,6 +244,62 @@ const references = body => {
   return { tags, urls: urls.map(url => url.trim()).filter(Boolean) };
 };
 
+const CODE_BLOCK = /^[ \t]*(```|~~~)[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm;
+
+/**
+ * Code of a fenced block without what translators may translate: comments and
+ * Python docstrings. Everything else must be byte-for-byte the source's.
+ */
+const codeSkeleton = code =>
+  code
+    .replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""')
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .split("\n")
+    .map(line => line.replace(/(^|\s)(#|\/\/|--)(?!!).*$/, "").trim())
+    .filter(Boolean)
+    .join("\n");
+
+const codeBlocks = body =>
+  [...body.replace(/\r\n/g, "\n").matchAll(CODE_BLOCK)].map(m => codeSkeleton(m[2]));
+
+const headingLevels = body =>
+  [...prose(body).matchAll(/^(#{1,6})\s/gm)].map(m => m[1].length).join(",");
+
+const images = body =>
+  [...prose(body).matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)].map(m => m[1]).sort().join(" ");
+
+const MIN_LENGTH_RATIO = 0.6;
+
+/** Missing or changed content: code, headings, images, links, length. */
+const validateStructure = (body, sourceBody, locale) => {
+  const errors = [];
+  const source = codeBlocks(sourceBody);
+  const translated = codeBlocks(body);
+  if (source.length === translated.length) {
+    source.forEach((code, i) => {
+      if (translated[i] !== code) {
+        errors.push(`code block ${i + 1} differs from the source (only comments may change)`);
+      }
+    });
+  }
+  if (headingLevels(body) !== headingLevels(sourceBody)) {
+    errors.push("headings differ from the source (count or levels)");
+  }
+  if (images(body) !== images(sourceBody)) errors.push("images differ from the source");
+  const kept = new Set(references(body).urls.map(u => trimUrl(stripLocale(u, locale))));
+  for (const url of new Set(references(sourceBody).urls.map(trimUrl))) {
+    if (!url.startsWith("#") && !kept.has(url)) {
+      errors.push(`link dropped from the source: ${url.slice(0, 120)}`);
+    }
+  }
+  const sourceLength = prose(sourceBody).trim().length;
+  if (sourceLength > 300 && prose(body).trim().length < sourceLength * MIN_LENGTH_RATIO) {
+    errors.push("translation is too short compared with the source");
+  }
+  return errors;
+};
+
 /** A translated internal link may carry the locale prefix of its translation. */
 const stripLocale = (url, locale) =>
   locale && (url === `/${locale}` || url.startsWith(`/${locale}/`))
@@ -260,6 +340,8 @@ const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) =
     if (field === "description" && !("description" in source.data)) continue;
     if (typeof data[field] !== "string" || data[field].trim() === "") {
       errors.push(`${field} must be a non-empty string`);
+    } else if (HTML_IN_TEXT.test(data[field])) {
+      errors.push(`${field} must not contain HTML`);
     }
   }
   for (const field of Object.keys(data)) {
@@ -288,6 +370,7 @@ const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) =
     }
   }
   errors.push(...validateReferences(translated.body, source.body, locale));
+  errors.push(...validateStructure(translated.body, source.body, locale));
   return errors;
 };
 
@@ -409,6 +492,13 @@ export const applyTranslations = ({
       const meta = { translationOf: item.id, sourceHash: item.hash, translatedAt };
       const out =
         item.kind === "ui" ? stampJson(content, meta) : stampMarkdown(content, meta);
+      // The stamped file must still parse and carry exactly these stamps.
+      const stamped =
+        item.kind === "ui" ? JSON.parse(out) : parseFrontmatter(out).data;
+      const hash = item.kind === "ui" ? stamped._sourceHash : stamped.sourceHash;
+      if (hash !== item.hash || (item.kind !== "ui" && stamped.translationOf !== item.id)) {
+        throw new Error("stamped frontmatter is not valid");
+      }
       mkdirSync(dirname(join(root, target)), { recursive: true });
       writeFileSync(join(root, target), out);
       result.stamped.push(target);

@@ -71,9 +71,10 @@ test("every baseline English route still exists", () => {
 });
 
 test("Suggest Changes links to the markdown source file", () => {
+  const [slug] = englishPosts();
   assert.match(
-    read("posts/docker-basics/index.html"),
-    /href="https:\/\/github\.com\/obedmacallums\/obedmacallums\.com\/edit\/main\/src\/content\/blog\/docker-basics\.md"/
+    read(`posts/${slug}/index.html`),
+    /href="https:\/\/github\.com\/obedmacallums\/obedmacallums\.com\/edit\/main\/src\/content\/blog\/[^"/]+\.md"/
   );
 });
 
@@ -181,9 +182,16 @@ test("sitemap links language alternates", () => {
   );
 });
 
-const SEEDED = "fastapi-kubernetes-github-actions";
+// Examples are picked from whatever is published, so retiring a post or a
+// translation never breaks these tests.
+const fullyTranslated = englishPosts().filter(s => LOCALES.every(l => isTranslated(l, s)));
+const SEEDED = fullyTranslated[0];
+const TOC_POST = fullyTranslated.find(s =>
+  read(`posts/${s}/index.html`).includes("<details>")
+);
 
-test("translated post is cross-linked with hreflang in both directions", () => {
+test("translated post is cross-linked with hreflang in both directions", t => {
+  if (!SEEDED) return t.skip("no post is translated into every locale");
   const en = read(`posts/${SEEDED}/index.html`);
   const es = read(`es/posts/${SEEDED}/index.html`);
   assert.match(
@@ -218,9 +226,10 @@ test("es home shows no English UI copy", () => {
   }
 });
 
-test("translated post TOC is collapsed", () => {
+test("translated post TOC is collapsed", t => {
+  if (!TOC_POST) return t.skip("no translated post has a table of contents");
   assert.match(
-    read(`es/posts/${SEEDED}/index.html`),
+    read(`es/posts/${TOC_POST}/index.html`),
     /<details>[\s\S]*Tabla de contenidos/i
   );
 });
@@ -238,13 +247,56 @@ test("locale listings show exactly the translated posts", () => {
   }
 });
 
+const internalLinks = html =>
+  [...html.matchAll(/<a [^>]*href="(\/[^/"][^"]*|\/)"/g)].map(m => m[1]);
+
+// Links without a locale prefix lead to English pages; the English test below
+// owns them, so a broken link in an English source is reported once, there.
 test("translated pages only link to pages that exist", () => {
   for (const l of LOCALES) {
     for (const file of htmlFiles(l)) {
-      const html = read(file);
-      for (const [, href] of html.matchAll(/<a [^>]*href="(\/[^/"][^"]*|\/)"/g)) {
+      for (const href of internalLinks(read(file))) {
+        if (href !== `/${l}` && !href.startsWith(`/${l}/`)) continue;
         assert.ok(resolves(href), `${file} links to missing ${href}`);
       }
+    }
+  }
+});
+
+test("English pages only link to pages that exist", () => {
+  const english = readdirSync(DIST, { withFileTypes: true })
+    .filter(e => !LOCALES.includes(e.name))
+    .flatMap(e =>
+      e.isDirectory() ? htmlFiles(e.name) : e.name.endsWith(".html") ? [e.name] : []
+    );
+  for (const file of english) {
+    for (const href of internalLinks(read(file))) {
+      if (LOCALES.some(l => href === `/${l}/` || href.startsWith(`/${l}/`))) continue;
+      assert.ok(resolves(href), `${file} links to missing ${href}`);
+    }
+  }
+});
+
+test("structured data is valid JSON and cannot close its script tag", () => {
+  for (const file of [...htmlFiles("posts"), ...LOCALES.flatMap(l => htmlFiles(l))]) {
+    for (const [, json] of read(file).matchAll(
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g
+    )) {
+      assert.ok(!json.includes("<"), `${file}: raw "<" in JSON-LD`);
+      assert.doesNotThrow(() => JSON.parse(json), file);
+    }
+  }
+});
+
+test("translations are published only for published English posts", () => {
+  for (const l of LOCALES) {
+    for (const e of readdirSync(join(DIST, l, "posts"), { withFileTypes: true })) {
+      if (!e.isDirectory() || /^\d+$/.test(e.name)) continue;
+      if (!existsSync(join(DIST, l, "posts", e.name, "index.html"))) continue;
+      assert.ok(
+        existsSync(join(DIST, "posts", e.name, "index.html")),
+        `/${l}/posts/${e.name}/ has no published English post`
+      );
     }
   }
 });
@@ -278,20 +330,24 @@ test("locale feeds link their channel to the locale home page", () => {
   }
 });
 
-test("translated about page is indexable", () => {
-  assert.doesNotMatch(read("es/about/index.html"), /name="robots"/);
+test("translated about pages are indexable", () => {
+  for (const l of LOCALES) {
+    const translated = existsSync(join(ROOT, `src/content/pages/${l}/about.md`));
+    assert.equal(/name="robots"/.test(read(`${l}/about/index.html`)), !translated, l);
+  }
 });
 
-test("collapsed TOC summary is localized", () => {
-  const es = read(`es/posts/${SEEDED}/index.html`);
+test("collapsed TOC summary is localized", t => {
+  if (!TOC_POST) return t.skip("no translated post has a table of contents");
+  const es = read(`es/posts/${TOC_POST}/index.html`);
   assert.doesNotMatch(es, /Open Tabla de contenidos/);
   assert.match(es, /<summary>Abrir tabla de contenidos<\/summary>/);
   assert.match(
-    read(`pt/posts/${SEEDED}/index.html`),
+    read(`pt/posts/${TOC_POST}/index.html`),
     /<summary>Abrir índice<\/summary>/
   );
   assert.match(
-    read(`posts/${SEEDED}/index.html`),
+    read(`posts/${TOC_POST}/index.html`),
     /<summary>Open Table of Contents<\/summary>/
   );
 });

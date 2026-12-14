@@ -27,7 +27,7 @@ export const localizeHref = (href, locale, hasPost) => {
       : rawPath;
   if (path === "/") return `${prefix}/${rest}`;
   if (!LOCALIZED_ROUTES.test(path)) return href;
-  const post = path.match(/^\/posts\/([^/]+)\/?$/);
+  const post = path.match(/^\/posts\/(.+?)\/?$/);
   if (post && !/^\d+$/.test(post[1]) && !hasPost(decodeURIComponent(post[1]))) {
     return `${path}${rest}`;
   }
