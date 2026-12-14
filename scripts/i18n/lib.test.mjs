@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import matter from "gray-matter";
 import { localizeHref, rehypeLocalizeLinks } from "../../src/i18n/links.mjs";
+import { validateBody } from "./markdown.mjs";
 import {
   applyTranslations,
   englishPostId,
@@ -788,4 +789,43 @@ test("links to translations of unpublished posts stay in English", () => {
     out.children.map(a => a.properties.href),
     ["/posts/scheduled/", "/es/posts/live/"]
   );
+});
+
+// ---------- comments in plain-text blocks (Codex review 4, I3) ----------
+
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
+
+test("translated comments in text and unlabelled blocks are accepted", () => {
+  for (const name of [
+    "gsplat-lidar-gaussian-splats.md",
+    "agent-skills-mcp-python.md",
+    "testing-python-pytest.md",
+  ]) {
+    const body = matter(
+      readFileSync(join(REPO, "src/content/blog", name), "utf8").replace(/\r\n/g, "\n")
+    ).content;
+    // Translate the comments of text/unlabelled blocks only.
+    let fence = null;
+    const translated = body
+      .split("\n")
+      .map(line => {
+        const marker = line.match(/^```(.*)$/);
+        if (marker) {
+          fence = fence === null ? marker[1].trim() : null;
+          return line;
+        }
+        return fence !== null && ["", "text"].includes(fence)
+          ? line.replace(/(\s)# .*$/, "$1# comentario traducido")
+          : line;
+      })
+      .join("\n");
+    assert.notEqual(translated, body, `${name}: fixture changed nothing`);
+    assert.deepEqual(validateBody(translated, body, "es"), [], name);
+  }
+});
+
+test("text blocks still reject changed content outside comments", () => {
+  const src = srcWith("```text\ndata/\n├── scan.laz          # point cloud\n```");
+  const es = withBody(goodEs, "```text\ndata/\n├── scan.las          # nube de puntos\n```");
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /code block/);
 });

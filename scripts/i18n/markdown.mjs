@@ -150,6 +150,9 @@ const SLASH_COMMENTS = new Set([
   "zig",
 ]);
 const DASH_COMMENTS = new Set(["sql", "lua", "haskell", "hs", "postgres", "psql", "plsql", "mysql", "sqlite"]);
+// Plain text (directory trees, output): "  # note" annotations may be
+// translated; everything else must match.
+const TEXT_BLOCKS = new Set(["", "text", "txt", "plain", "plaintext", "tree", "output"]);
 const BLOCK_COMMENTS = new Set([...SLASH_COMMENTS, "css", "scss", "less", "sql"]);
 const MARKUP_COMMENTS = new Set(["html", "xml", "svg", "vue", "svelte", "astro", "markdown", "md", "mdx", "xhtml"]);
 
@@ -171,6 +174,7 @@ export const codeSkeleton = (lang, value) => {
     ...(HASH_COMMENTS.has(lang) ? ["#(?!!)"] : []),
     ...(SLASH_COMMENTS.has(lang) ? ["//"] : []),
     ...(DASH_COMMENTS.has(lang) ? ["--"] : []),
+    ...(TEXT_BLOCKS.has(lang) ? ["# "] : []),
   ].map(marker => new RegExp(`(^|\\s)${marker}.*$`));
   return code
     .split("\n")

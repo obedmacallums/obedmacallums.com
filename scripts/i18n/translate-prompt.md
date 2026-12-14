@@ -20,7 +20,10 @@ else: files outside the listed targets are discarded.
 3. Do NOT change: code (other than its comments), inline code, shell
    commands, console output, file names, URLs to other sites, or names of
    libraries, tools, APIs, functions, classes and options. Keep every code
-   block, with the same language tag, in the same order.
+   block, with the same language tag, in the same order. Inside code blocks
+   translate only real comments (and Python docstrings); in `text` or
+   unlabelled blocks, only the notes after ` # `. Keep every other
+   character, including indentation, exactly as in the source.
 4. Frontmatter: keep the same fields in the same order. Copy `author`,
    `pubDatetime`, `modDatetime`, `featured`, `draft`, `tags`, `ogImage` and
    `canonicalURL` exactly as in the source. Write `title` and `description`
