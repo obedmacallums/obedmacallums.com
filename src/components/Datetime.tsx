@@ -1,9 +1,11 @@
-import { LOCALE, SITE } from "@config";
+import { SITE } from "@config";
+import { LOCALE_META, type Locale } from "@i18n/config";
 import type { CollectionEntry } from "astro:content";
 
 interface DatetimesProps {
   pubDatetime: string | Date;
   modDatetime: string | Date | undefined | null;
+  locale?: Locale;
 }
 
 interface EditPostProps {
@@ -23,6 +25,7 @@ export default function Datetime({
   className = "",
   editPost,
   postId,
+  locale = "en",
 }: Props) {
   return (
     <div
@@ -49,6 +52,7 @@ export default function Datetime({
         <FormattedDatetime
           pubDatetime={pubDatetime}
           modDatetime={modDatetime}
+          locale={locale}
         />
         {size === "lg" && <EditPost editPost={editPost} postId={postId} />}
       </span>
@@ -56,18 +60,23 @@ export default function Datetime({
   );
 }
 
-const FormattedDatetime = ({ pubDatetime, modDatetime }: DatetimesProps) => {
+const FormattedDatetime = ({
+  pubDatetime,
+  modDatetime,
+  locale = "en",
+}: DatetimesProps) => {
+  const dateLocale = LOCALE_META[locale].dateLocale;
   const myDatetime = new Date(
     modDatetime && modDatetime > pubDatetime ? modDatetime : pubDatetime
   );
 
-  const date = myDatetime.toLocaleDateString(LOCALE.langTag, {
+  const date = myDatetime.toLocaleDateString(dateLocale, {
     year: "numeric",
     month: "short",
     day: "numeric",
   });
 
-  const time = myDatetime.toLocaleTimeString(LOCALE.langTag, {
+  const time = myDatetime.toLocaleTimeString(dateLocale, {
     hour: "2-digit",
     minute: "2-digit",
   });

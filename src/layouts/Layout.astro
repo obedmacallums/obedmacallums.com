@@ -1,5 +1,6 @@
 ---
-import { LOCALE, SITE } from "@config";
+import { SITE } from "@config";
+import { LOCALE_META } from "@i18n/config";
 import "@styles/base.css";
 import { ClientRouter } from "astro:transitions";
 
@@ -53,7 +54,7 @@ const structuredData = {
 
 <!doctype html>
 <html
-  lang=`${LOCALE.lang ?? "en"}`
+  lang={LOCALE_META.en.langTag}
   class={`${scrollSmooth && "scroll-smooth"}`}
 >
   <head>

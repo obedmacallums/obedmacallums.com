@@ -29,3 +29,10 @@ test("Suggest Changes links to the markdown source file", () => {
     /href="https:\/\/github\.com\/obedmacallums\/obedmacallums\.com\/edit\/main\/src\/content\/blog\/docker-basics\.md"/
   );
 });
+
+test("English routes are not polluted by locale folders", () => {
+  for (const l of ["es", "pt"]) {
+    assert.ok(!existsSync(join(DIST, "posts", l)), `/posts/${l}/ exists`);
+    assert.ok(!existsSync(join(DIST, "tags", l)), `/tags/${l}/ exists`);
+  }
+});
