@@ -9,8 +9,8 @@ This is a personal blog built with AstroPaper, an Astro-based blog theme. The si
 ## Architecture
 
 ### Framework & Technologies
-- **Main Framework**: Astro v4.16.3 with experimental content layer enabled
-- **Styling**: TailwindCSS with custom base styles disabled
+- **Main Framework**: Astro v6.3 (content layer, built-in i18n routing)
+- **Styling**: TailwindCSS 3 via PostCSS (`postcss.config.cjs`)
 - **Components**: React (for interactive components like Search)
 - **Content Management**: Astro Content Collections with markdown files
 - **Build Tools**: TypeScript, ESLint, Prettier
@@ -32,8 +32,8 @@ This is a personal blog built with AstroPaper, an Astro-based blog theme. The si
 - Fuzzy search implemented with Fuse.js
 
 ### Theme Configuration
-- Site configuration in `src/config.ts` (SITE, LOCALE, LOGO_IMAGE, SOCIALS)
-- Content schema defined in `src/content/config.ts`
+- Site configuration in `src/config.ts` (SITE, LOGO_IMAGE, SOCIALS); languages in `src/i18n/locales.json`
+- Content schema defined in `src/content.config.ts`
 - Astro configuration in `astro.config.ts` with integrations and markdown processing
 
 ## Development Commands
@@ -101,7 +101,7 @@ Configure social links in `src/config.ts` SOCIALS array. Set `active: true` to d
 ## Build & Deployment Notes
 
 - Site generates static files suitable for any static host
-- Uses Astro's experimental content layer for improved content handling
+- Requires Node >= 22.12 (Astro 6)
 - Optimized for performance with Vite build optimizations
 - Excludes @resvg/resvg-js from Vite optimization due to binary dependencies
 
@@ -143,6 +143,22 @@ The following blog posts are currently published on the site (not in draft statu
 • Serving ML Models in Production with FastAPI + ONNX
 • COPC: Cloud Optimized Point Clouds for Streaming LiDAR
 • Deploying a FastAPI Application to Kubernetes with GitHub Actions
+
+## Internationalization (en / es / pt)
+
+English is the main language and the only one written by hand. Spanish (`es`, neutral Latin American, `es-419`) and Portuguese (`pt`, Brazilian, `pt-BR`) are generated automatically by the `deploy.yml` workflow with Claude Opus and committed directly to `main`.
+
+- **URLs**: English stays at the root (`/posts/<slug>/`); translations live under `/es/...` and `/pt/...` with the same slug. Never change English URLs.
+- **Generated files — never create or edit them by hand**: `src/content/blog/<locale>/*.md`, `src/content/pages/<locale>/*.md`, `src/i18n/ui/<locale>.json`. Each records the `sourceHash` of the English file it was made from; editing the English source makes the workflow retranslate it on the next push. Drafted or deleted posts have their translations pruned.
+- **Do not create translations when writing a new post**: publish it in English only.
+- **UI text**: every visible string goes in `src/i18n/ui/en.json` and is rendered with `useTranslations(locale)` (`src/i18n/ui.ts`). Do not hardcode UI copy in components.
+- **Links**: build internal links with `localizePath(locale, path)` (`src/i18n/paths.ts`) or `postPath(locale, slug)` (`src/utils/i18n/posts.ts`); query posts with `getLocalePosts(locale)`, never a bare `getCollection("blog")` (it would mix languages).
+- **Pages**: English routes in `src/pages/` and translated routes in `src/pages/[lang]/` are thin wrappers around shared views (`src/views/`) and layouts that take a `locale` prop. The About page lives in the `pages` content collection (`src/content/pages/about.md`).
+- **Adding a language**: add it to `src/i18n/locales.json` (label, langTag, hreflang, dateLocale, ogLocale, tocHeading, tocSummary, promptName) and to the `Locale` type in `src/i18n/config.ts`; the workflow generates its posts, pages and UI dictionary on the next run.
+- **Scripts** (`scripts/i18n/`): `stale.mjs` lists pending work, `stamp.mjs` validates and stamps generated files, `render-prompt.mjs` + `translate-prompt.md` build the translation prompt.
+- **Tests**: `npm run test:i18n` (unit tests of the scripts) and `npm run build && npm run test:dist` (built-site checks, including that every English route in `scripts/i18n/fixtures/en-routes.txt` still exists).
+- **Backfill / manual run**: Actions → "Translate and deploy to GitHub Pages" → Run workflow (`max_posts` per language per run, default 8).
+- The "Current Published Posts" list above contains English titles only.
 
 ## Blog Post Creation Guidelines
 
