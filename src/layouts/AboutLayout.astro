@@ -13,6 +13,8 @@ export interface Props {
   locale?: Locale;
   /** True while the page is an untranslated fallback of the English text. */
   noindex?: boolean;
+  /** Locales whose About page is translated (hreflang alternates). */
+  locales?: Locale[];
 }
 
 const {
@@ -20,9 +22,10 @@ const {
   description,
   locale = DEFAULT_LOCALE,
   noindex = false,
+  locales,
 } = Astro.props;
 const t = useTranslations(locale);
-const alternates = alternatesFor("/about/");
+const alternates = alternatesFor("/about/", locales);
 ---
 
 <Layout

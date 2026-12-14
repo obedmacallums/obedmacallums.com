@@ -27,8 +27,11 @@ interface Props {
   labels: SearchLabels;
 }
 
+// Replacement callbacks insert the query literally ("$&" stays "$&").
 const fill = (template: string, count: number, query: string) =>
-  template.replace("{count}", String(count)).replace("{query}", query);
+  template
+    .replace("{count}", () => String(count))
+    .replace("{query}", () => query);
 
 interface SearchResult {
   item: SearchItem;

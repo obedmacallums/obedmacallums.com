@@ -10,29 +10,64 @@ const DIST = join(ROOT, "dist");
 
 const read = path => readFileSync(join(DIST, path), "utf8");
 
-// An English post without a translation in `locale`, or undefined once every
-// post is translated (the workflow runs these tests after each backfill batch).
-const untranslatedPost = locale =>
+const LOCALES = ["es", "pt"];
+
+const routeList = name =>
+  readFileSync(join(ROOT, "scripts/i18n/fixtures", name), "utf8")
+    .split("\n")
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith("#"));
+
+const baseline = routeList("en-routes.txt");
+const retired = new Set(routeList("en-routes-retired.txt"));
+
+/** Every HTML file under dist/<dir>, as paths relative to dist. */
+const htmlFiles = dir =>
+  readdirSync(join(DIST, dir), { withFileTypes: true, recursive: true })
+    .filter(e => e.isFile() && e.name.endsWith(".html"))
+    .map(e => join(e.parentPath ?? e.path, e.name).slice(DIST.length + 1).replace(/\\/g, "/"));
+
+/** Whether an internal href resolves to a file of the built site. */
+const resolves = href => {
+  const path = decodeURIComponent(href.replace(/[?#].*$/, "")).replace(/^\//, "");
+  if (path === "" || path.endsWith("/")) return existsSync(join(DIST, path, "index.html"));
+  return (
+    existsSync(join(DIST, path)) ||
+    existsSync(join(DIST, path, "index.html")) ||
+    existsSync(join(DIST, `${path}.html`))
+  );
+};
+
+const englishPosts = () =>
   readdirSync(join(DIST, "posts"), { withFileTypes: true })
     .filter(e => e.isDirectory() && !/^\d+$/.test(e.name))
     .map(e => e.name)
-    .find(
-      slug =>
-        existsSync(join(DIST, "posts", slug, "index.html")) &&
-        !existsSync(join(DIST, locale, "posts", slug, "index.html"))
-    );
+    .filter(slug => existsSync(join(DIST, "posts", slug, "index.html")));
 
-const baseline = readFileSync(
-  join(ROOT, "scripts/i18n/fixtures/en-routes.txt"),
-  "utf8"
-)
-  .split("\n")
-  .map(line => line.trim())
-  .filter(Boolean);
+const isTranslated = (locale, slug) =>
+  existsSync(join(DIST, locale, "posts", slug, "index.html"));
+
+/** Pages of a paginated listing: index.html, 2/index.html, ... */
+const listingPages = dir => {
+  const pages = [read(`${dir}/index.html`)];
+  for (let n = 2; existsSync(join(DIST, dir, String(n), "index.html")); n++) {
+    pages.push(read(`${dir}/${n}/index.html`));
+  }
+  return pages.join("\n");
+};
+
+const alternateLink = locale =>
+  new RegExp(`<link rel="alternate" hreflang="${locale}"`);
 
 test("every baseline English route still exists", () => {
-  const missing = baseline.filter(p => !existsSync(join(DIST, p)));
-  assert.deepEqual(missing, []);
+  const missing = baseline.filter(
+    p => !retired.has(p) && !existsSync(join(DIST, p))
+  );
+  assert.deepEqual(
+    missing,
+    [],
+    "English URLs disappeared. If a post was removed on purpose, add its routes to scripts/i18n/fixtures/en-routes-retired.txt"
+  );
 });
 
 test("Suggest Changes links to the markdown source file", () => {
@@ -60,13 +95,24 @@ test("English pages declare lang and hreflang", () => {
   assert.match(html, /hreflang="pt" href="https:\/\/obedmacallums\.com\/pt\/"/);
 });
 
-test("untranslated English post does not announce translations", t => {
-  const slug = untranslatedPost("es");
-  if (!slug) return t.skip("every post is translated");
-  const html = read(`posts/${slug}/index.html`);
-  // A page with no translation declares no alternates at all.
-  assert.doesNotMatch(html, /<link rel="alternate" hreflang=/);
-  assert.match(html, /href="\/es\/"[^>]*>\s*ES\s*</);
+test("English posts announce exactly the translations that exist", () => {
+  for (const slug of englishPosts()) {
+    const html = read(`posts/${slug}/index.html`);
+    const translated = LOCALES.filter(l => isTranslated(l, slug));
+    for (const l of LOCALES) {
+      assert.equal(
+        alternateLink(l).test(html),
+        translated.includes(l),
+        `${slug}: hreflang="${l}"`
+      );
+    }
+    if (translated.length === 0) {
+      // A page with no translation declares no alternates at all, and the
+      // switcher sends readers to the locale's home page.
+      assert.doesNotMatch(html, /<link rel="alternate" hreflang=/, slug);
+      assert.match(html, /href="\/es\/"[^>]*>\s*ES\s*</, slug);
+    }
+  }
 });
 
 test("English UI copy is unchanged", () => {
@@ -179,11 +225,57 @@ test("translated post TOC is collapsed", () => {
   );
 });
 
-test("only translated posts appear in es listings", () => {
-  const html = read("es/posts/index.html");
-  assert.ok(html.includes(`/es/posts/${SEEDED}/`));
-  const slug = untranslatedPost("es");
-  if (slug) assert.ok(!html.includes(`/es/posts/${slug}/`), slug);
+test("locale listings show exactly the translated posts", () => {
+  for (const l of LOCALES) {
+    const html = listingPages(`${l}/posts`);
+    for (const slug of englishPosts()) {
+      assert.equal(
+        html.includes(`/${l}/posts/${slug}/`),
+        isTranslated(l, slug),
+        `${l}: ${slug}`
+      );
+    }
+  }
+});
+
+test("translated pages only link to pages that exist", () => {
+  for (const l of LOCALES) {
+    for (const file of htmlFiles(l)) {
+      const html = read(file);
+      for (const [, href] of html.matchAll(/<a [^>]*href="(\/[^/"][^"]*|\/)"/g)) {
+        assert.ok(resolves(href), `${file} links to missing ${href}`);
+      }
+    }
+  }
+});
+
+test("about pages announce only translated about pages", () => {
+  const indexable = l =>
+    !/name="robots" content="noindex"/.test(read(`${l}/about/index.html`));
+  for (const page of ["about/index.html", ...LOCALES.map(l => `${l}/about/index.html`)]) {
+    const html = read(page);
+    for (const l of LOCALES) {
+      assert.equal(alternateLink(l).test(html), indexable(l), `${page}: ${l}`);
+    }
+  }
+});
+
+test("the sitemap lists no noindex page", () => {
+  const sitemap = read("sitemap-0.xml");
+  for (const [, url] of sitemap.matchAll(/<loc>https:\/\/obedmacallums\.com\/([^<]*)<\/loc>/g)) {
+    const file = url === "" || url.endsWith("/") ? `${url}index.html` : url;
+    if (!existsSync(join(DIST, file))) continue;
+    assert.doesNotMatch(read(file), /name="robots" content="noindex"/, url);
+  }
+});
+
+test("locale feeds link their channel to the locale home page", () => {
+  for (const l of LOCALES) {
+    assert.match(
+      read(`${l}/rss.xml`),
+      new RegExp(`<channel><title>[^<]*</title><description>[^<]*</description><link>https://obedmacallums\\.com/${l}/</link>`)
+    );
+  }
 });
 
 test("translated about page is indexable", () => {

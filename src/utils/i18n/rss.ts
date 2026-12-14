@@ -1,6 +1,7 @@
 import rss from "@astrojs/rss";
 import { SITE } from "@config";
 import type { Locale } from "@i18n/config";
+import { localizePath } from "@i18n/paths";
 import { useTranslations } from "@i18n/ui";
 import getSortedPosts from "@utils/getSortedPosts";
 import { getLocalePosts, getPostSlug, postPath } from "./posts";
@@ -11,7 +12,8 @@ export const rssResponse = async (locale: Locale): Promise<Response> => {
   return rss({
     title: t("site.title"),
     description: t("site.desc"),
-    site: SITE.website,
+    // The channel links to the locale's home; item links are absolute paths.
+    site: new URL(localizePath(locale, "/"), SITE.website).href,
     items: sortedPosts.map(post => ({
       link: postPath(locale, getPostSlug(post)),
       title: post.data.title,

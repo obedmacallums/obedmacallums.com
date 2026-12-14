@@ -19,12 +19,15 @@ export const getEntryLocale = (entry: BlogEntry): Locale => {
     : DEFAULT_LOCALE;
 };
 
-/** Slug shared by a post and its translations (id without locale prefix). */
+/**
+ * Slug shared by a post and its translations. A translation records the id of
+ * its English source in `translationOf` (Astro slugifies the translation's
+ * file name, which loses the case of a custom English slug).
+ */
 export const getPostSlug = (entry: BlogEntry): string => {
   const locale = getEntryLocale(entry);
-  return locale === DEFAULT_LOCALE
-    ? entry.id
-    : entry.id.slice(locale.length + 1);
+  if (locale === DEFAULT_LOCALE) return entry.id;
+  return entry.data.translationOf ?? entry.id.slice(locale.length + 1);
 };
 
 /** Every entry of one locale, unfiltered and unsorted. */

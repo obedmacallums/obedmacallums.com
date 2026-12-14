@@ -1,7 +1,7 @@
 ---
 import { getEntry, render } from "astro:content";
 import AboutLayout from "@layouts/AboutLayout.astro";
-import { DEFAULT_LOCALE, type Locale } from "@i18n/config";
+import { DEFAULT_LOCALE, TRANSLATED_LOCALES, type Locale } from "@i18n/config";
 
 export interface Props {
   locale: Locale;
@@ -19,6 +19,12 @@ if (!entry) throw new Error('Missing "about" entry in the pages collection');
 const { Content } = await render(entry);
 // Until its translation exists, a locale shows the English text, unindexed.
 const noindex = locale !== DEFAULT_LOCALE && !translated;
+
+// Only translated About pages are announced as alternates.
+const available: Locale[] = [DEFAULT_LOCALE];
+for (const code of TRANSLATED_LOCALES) {
+  if (await getEntry("pages", `${code}/about`)) available.push(code);
+}
 ---
 
 <AboutLayout
@@ -26,6 +32,7 @@ const noindex = locale !== DEFAULT_LOCALE && !translated;
   description={entry.data.description}
   locale={locale}
   noindex={noindex}
+  locales={available}
 >
   <Content />
 </AboutLayout>
