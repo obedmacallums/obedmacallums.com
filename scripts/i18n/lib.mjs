@@ -137,3 +137,121 @@ export const findWork = ({ root, locales, maxPosts }) => {
 
   return { pending, orphans };
 };
+
+// ---------- validation and stamping ----------
+
+const COPIED_FIELDS = ["pubDatetime", "modDatetime", "featured", "draft", "tags"];
+const TOC_SOURCE = /^##\s+table of contents\s*$/im;
+
+const normalize = value =>
+  JSON.stringify(value instanceof Date ? value.toISOString() : value ?? null);
+
+const fences = text =>
+  [...text.replace(/\r\n/g, "\n").matchAll(/^\s*```(\S*)/gm)].map(m => m[1]);
+
+const placeholders = text =>
+  [...String(text).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(",");
+
+const parseMarkdown = text => {
+  // gray-matter caches by input; copy the string so a failed parse is retried.
+  const parsed = matter(`${text}`, {});
+  return { data: parsed.data, body: parsed.content };
+};
+
+const validateMarkdown = (content, sourceContent, { tocHeading } = {}) => {
+  let translated;
+  try {
+    translated = parseMarkdown(content);
+  } catch (error) {
+    return [`frontmatter is not valid YAML: ${error.message.split("\n")[0]}`];
+  }
+  const source = parseMarkdown(sourceContent);
+  const errors = [];
+  const { data } = translated;
+
+  for (const field of ["title", "description"]) {
+    if (typeof data[field] !== "string" || data[field].trim() === "") {
+      errors.push(`${field} must be a non-empty string`);
+    }
+  }
+  if ("slug" in data) errors.push("slug must not be set in a translation");
+  for (const field of COPIED_FIELDS) {
+    if (field in source.data || field in data) {
+      if (normalize(data[field]) !== normalize(source.data[field])) {
+        errors.push(`${field} must be copied unchanged from the source`);
+      }
+    }
+  }
+  if (translated.body.trim() === "") errors.push("body is empty");
+
+  const expected = fences(source.body).join("|");
+  if (fences(translated.body).join("|") !== expected) {
+    errors.push("code blocks differ from the source (count or languages)");
+  }
+  if (tocHeading && TOC_SOURCE.test(source.body)) {
+    const heading = new RegExp(
+      `^##\\s+${tocHeading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`,
+      "m"
+    );
+    if (!heading.test(translated.body)) {
+      errors.push(`table of contents heading must be "## ${tocHeading}"`);
+    }
+  }
+  return errors;
+};
+
+const visibleKeys = dict => Object.keys(dict).filter(k => !k.startsWith("_"));
+
+const validateJson = (content, sourceContent) => {
+  let dict;
+  try {
+    dict = JSON.parse(content);
+  } catch (error) {
+    return [`not valid JSON: ${error.message}`];
+  }
+  const source = JSON.parse(sourceContent);
+  const errors = [];
+  for (const key of visibleKeys(source)) {
+    if (!(key in dict)) {
+      errors.push(`missing key ${key}`);
+    } else if (typeof dict[key] !== "string") {
+      errors.push(`${key} must be a string`);
+    } else if (placeholders(dict[key]) !== placeholders(source[key])) {
+      errors.push(`${key} must keep the placeholders of the source`);
+    }
+  }
+  for (const key of visibleKeys(dict)) {
+    if (!(key in source)) errors.push(`unknown key ${key}`);
+  }
+  return errors;
+};
+
+/** Problems that make a generated translation unusable; [] when valid. */
+export const validateTranslation = (item, content, sourceContent, options) =>
+  item.kind === "ui"
+    ? validateJson(content, sourceContent)
+    : validateMarkdown(content, sourceContent, options);
+
+const STAMP_KEYS = ["translationOf", "sourceHash", "translatedAt"];
+
+/** Writes translationOf/sourceHash/translatedAt at the end of the frontmatter. */
+export const stampMarkdown = (content, meta) => {
+  const text = content.replace(/\r\n/g, "\n");
+  const match = text.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (!match) throw new Error("translation has no frontmatter");
+  const kept = match[1]
+    .split("\n")
+    .filter(line => !STAMP_KEYS.some(key => line.startsWith(`${key}:`)));
+  const added = STAMP_KEYS.map(key => `${key}: ${JSON.stringify(meta[key])}`);
+  return `---\n${[...kept, ...added].join("\n")}\n---\n${text.slice(match[0].length)}`;
+};
+
+/** Adds _sourceHash and _translatedAt to a UI dictionary. */
+export const stampJson = (content, meta) => {
+  const dict = JSON.parse(content);
+  const out = {};
+  for (const key of visibleKeys(dict)) out[key] = dict[key];
+  out._sourceHash = meta.sourceHash;
+  out._translatedAt = meta.translatedAt;
+  return `${JSON.stringify(out, null, 2)}\n`;
+};

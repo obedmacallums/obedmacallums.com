@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { englishPostId, findWork, sha256, targetPath } from "./lib.mjs";
+import {
+  englishPostId,
+  findWork,
+  sha256,
+  stampJson,
+  stampMarkdown,
+  targetPath,
+  validateTranslation,
+} from "./lib.mjs";
 
 let root;
 
@@ -141,4 +149,146 @@ test("target path uses the slug, not the filename", () => {
   assert.equal(targetPath("post", "real-slug", "pt"), "src/content/blog/pt/real-slug.md");
   assert.equal(targetPath("ui", "ui", "pt"), "src/i18n/ui/pt.json");
   assert.equal(targetPath("page", "about", "es"), "src/content/pages/es/about.md");
+});
+
+// ---------- validation and stamping ----------
+
+const FENCE = "```";
+const sourceMd = [
+  "---",
+  "author: Obed Macallums",
+  "pubDatetime: 2026-02-01T00:00:00Z",
+  'title: "Docker Basics"',
+  "slug: docker-basics",
+  "featured: false",
+  "draft: false",
+  "tags:",
+  "  - docker",
+  'description: "Learn Docker"',
+  "---",
+  "",
+  "Intro.",
+  "",
+  "## Table of Contents",
+  "",
+  `${FENCE}bash`,
+  "# build the image",
+  "docker build .",
+  FENCE,
+  "",
+].join("\n");
+
+const goodEs = sourceMd
+  .replace('title: "Docker Basics"', 'title: "Docker: conceptos básicos"')
+  .replace("slug: docker-basics\n", "")
+  .replace('description: "Learn Docker"', 'description: "Aprende Docker"')
+  .replace("Intro.", "Introducción.")
+  .replace("## Table of Contents", "## Tabla de contenidos")
+  .replace("# build the image", "# construir la imagen");
+
+const mdItem = {
+  locale: "es",
+  kind: "post",
+  id: "docker-basics",
+  source: "src/content/blog/docker-basics.md",
+  target: "src/content/blog/es/docker-basics.md",
+  hash: sha256(sourceMd),
+};
+const opts = { tocHeading: "Tabla de contenidos" };
+const meta = {
+  translationOf: "docker-basics",
+  sourceHash: sha256(sourceMd),
+  translatedAt: "2026-12-14T00:00:00.000Z",
+};
+
+test("valid markdown translation passes", () => {
+  assert.deepEqual(validateTranslation(mdItem, goodEs, sourceMd, opts), []);
+});
+
+test("broken YAML from an unquoted colon is rejected", () => {
+  const bad = goodEs.replace(
+    'title: "Docker: conceptos básicos"',
+    "title: Docker: conceptos: básicos"
+  );
+  assert.ok(validateTranslation(mdItem, bad, sourceMd, opts).length > 0);
+});
+
+test("missing description is rejected", () => {
+  const bad = goodEs.replace('description: "Aprende Docker"\n', "");
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /description/);
+});
+
+test("changed tags are rejected", () => {
+  const bad = goodEs.replace("  - docker", "  - contenedores");
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /tags/);
+});
+
+test("a dropped code block is rejected", () => {
+  const bad = goodEs.replace(/```bash[\s\S]*?```\n/, "");
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /code/);
+});
+
+test("untranslated table of contents heading is rejected", () => {
+  const bad = goodEs.replace("## Tabla de contenidos", "## Table of Contents");
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /Tabla de contenidos/);
+});
+
+test("slug in translation frontmatter is rejected", () => {
+  const bad = goodEs.replace("featured: false", "slug: docker-basics\nfeatured: false");
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /slug/);
+});
+
+const enJson = JSON.stringify(
+  { "search.resultsOne": "Found {count} result for '{query}'", "nav.home": "Home" },
+  null,
+  2
+);
+const uiItem = { ...mdItem, kind: "ui", id: "ui", target: "src/i18n/ui/es.json" };
+
+test("valid ui json passes", () => {
+  const es = JSON.stringify({
+    "search.resultsOne": "Se encontró {count} resultado para '{query}'",
+    "nav.home": "Inicio",
+  });
+  assert.deepEqual(validateTranslation(uiItem, es, enJson, opts), []);
+});
+
+test("ui json with missing key or changed placeholder is rejected", () => {
+  const changed = JSON.stringify({
+    "search.resultsOne": "Se encontró {count} resultado",
+    "nav.home": "Inicio",
+  });
+  assert.match(validateTranslation(uiItem, changed, enJson, opts).join(), /search\.resultsOne/);
+  const missing = JSON.stringify({ "nav.home": "Inicio" });
+  assert.match(validateTranslation(uiItem, missing, enJson, opts).join(), /search\.resultsOne/);
+});
+
+test("stampMarkdown appends meta at the end and is idempotent", () => {
+  const once = stampMarkdown(goodEs, meta);
+  assert.equal(stampMarkdown(once, meta), once);
+  assert.match(
+    once,
+    /description: "Aprende Docker"\ntranslationOf: "docker-basics"\nsourceHash: "[0-9a-f]{64}"\ntranslatedAt: "[^"]+"\n---\n/
+  );
+  assert.deepEqual(validateTranslation(mdItem, once, sourceMd, opts), []);
+});
+
+test("stampJson adds _sourceHash and _translatedAt", () => {
+  const out = JSON.parse(stampJson('{"nav.home": "Inicio"}', meta));
+  assert.equal(out._sourceHash, meta.sourceHash);
+  assert.equal(out._translatedAt, meta.translatedAt);
+  assert.equal(out["nav.home"], "Inicio");
+});
+
+test("stamped translation is no longer pending", () => {
+  const source = post({ title: "Newer", date: "2026-02-01T00:00:00Z" });
+  write(
+    "src/content/blog/es/newer.md",
+    stampMarkdown(translation("newer.md"), {
+      translationOf: "newer",
+      sourceHash: sha256(source),
+      translatedAt: meta.translatedAt,
+    })
+  );
+  assert.ok(!ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
 });
