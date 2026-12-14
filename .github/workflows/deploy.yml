@@ -1,35 +1,263 @@
-name: Deploy to GitHub Pages
+name: Translate and deploy to GitHub Pages
+
+# English is the only source language. On every push to main this workflow:
+#   1. detects missing/stale es & pt translations (scripts/i18n/stale.mjs),
+#   2. translates them with Claude Opus (one job per locale),
+#   3. validates, stamps and commits them directly to main,
+#   4. builds and deploys the site.
+# A failed translation never blocks the deploy: the site is then deployed
+# from the pushed commit, with the translations that already existed.
+# Pushes made with GITHUB_TOKEN do not trigger workflows, so the deploy runs
+# here instead of in a second workflow.
 
 on:
-  # Trigger the workflow every time you push to the `main` branch
-  # Using a different branch name? Replace `main` with your branch’s name
   push:
-    branches: [ main ]
-  # Allows you to run this workflow manually from the Actions tab on GitHub.
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      max_posts:
+        description: "Max posts to translate per language in this run"
+        default: "8"
 
-# Allow this job to clone the repo and create a page deployment
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
 
 jobs:
+  detect:
+    name: Detect pending translations
+    runs-on: ubuntu-latest
+    outputs:
+      locales: ${{ steps.stale.outputs.locales }}
+      has_work: ${{ steps.stale.outputs.has_work }}
+      has_orphans: ${{ steps.stale.outputs.has_orphans }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: List pending translations
+        id: stale
+        env:
+          MAX_POSTS: ${{ inputs.max_posts || '8' }}
+        run: |
+          node scripts/i18n/stale.mjs --max-posts "$MAX_POSTS" > "$RUNNER_TEMP/work.json"
+          jq -r '.pending[] | "\(.locale) \(.kind) \(.id)"' "$RUNNER_TEMP/work.json"
+          {
+            echo "locales=$(jq -c '[.pending[].locale] | unique' "$RUNNER_TEMP/work.json")"
+            echo "has_work=$(jq '.pending | length > 0' "$RUNNER_TEMP/work.json")"
+            echo "has_orphans=$(jq '.orphans | length > 0' "$RUNNER_TEMP/work.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload work list
+        uses: actions/upload-artifact@v4
+        with:
+          name: work-i18n
+          path: ${{ runner.temp }}/work.json
+
+  translate:
+    name: Translate (${{ matrix.locale }})
+    needs: detect
+    if: needs.detect.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: ${{ fromJSON(needs.detect.outputs.locales) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download work list
+        uses: actions/download-artifact@v4
+        with:
+          name: work-i18n
+          path: ${{ runner.temp }}/work
+
+      - name: Render prompt
+        id: prompt
+        run: |
+          node scripts/i18n/render-prompt.mjs "$RUNNER_TEMP/work/work.json" "${{ matrix.locale }}" > "$RUNNER_TEMP/prompt.md"
+          delimiter="EOF_$(openssl rand -hex 8)"
+          {
+            echo "prompt<<$delimiter"
+            cat "$RUNNER_TEMP/prompt.md"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Translate with Claude Opus
+        id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: ${{ steps.prompt.outputs.prompt }}
+          claude_args: |
+            --model claude-opus-5-5
+            --max-turns 150
+            --permission-mode acceptEdits
+            --allowedTools "Read,Write,Edit,Glob,Grep"
+
+      - name: Permissions denied to Claude
+        if: always() && steps.claude.outputs.execution_file != ''
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '[.. | objects | select(.type? == "result") | .permission_denials[]?]
+            | if length == 0 then "No permission denials"
+              else .[] | "::warning title=Permission denied to Claude::\(.tool_name): \(.tool_input | tostring | .[0:300])"
+              end' "$EXECUTION_FILE" || true
+
+      - name: Collect translations
+        if: always()
+        env:
+          LOCALE: ${{ matrix.locale }}
+        run: |
+          # Copy with full repo paths so the artifact root is always the repo root.
+          mkdir -p "$RUNNER_TEMP/out"
+          for path in "src/content/blog/$LOCALE" "src/content/pages/$LOCALE" "src/i18n/ui/$LOCALE.json"; do
+            if [ -e "$path" ]; then cp -r --parents "$path" "$RUNNER_TEMP/out/"; fi
+          done
+          find "$RUNNER_TEMP/out" -type f | sed "s|$RUNNER_TEMP/out/||"
+
+      - name: Upload translations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: translation-${{ matrix.locale }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: ignore
+
+  commit:
+    name: Validate and commit translations
+    needs: [detect, translate]
+    if: >-
+      !cancelled() && needs.detect.result == 'success' &&
+      (needs.detect.outputs.has_work == 'true' || needs.detect.outputs.has_orphans == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download work list
+        uses: actions/download-artifact@v4
+        with:
+          name: work-i18n
+          path: ${{ runner.temp }}/work
+
+      - name: Download translations
+        uses: actions/download-artifact@v4
+        with:
+          pattern: translation-*
+          merge-multiple: true
+          path: .
+
+      - name: Prune orphaned translations
+        run: node scripts/i18n/stale.mjs --prune --max-posts 0 > /dev/null
+
+      - name: Validate and stamp
+        run: node scripts/i18n/stamp.mjs "$RUNNER_TEMP/work/work.json"
+
+      - name: Format
+        run: |
+          git add -A src/content src/i18n/ui
+          files=$(git diff --cached --name-only --diff-filter=AM)
+          if [ -n "$files" ]; then
+            npx prettier --write $files
+            git add -A src/content src/i18n/ui
+          fi
+          git status --short
+
+      - name: Build and test
+        run: |
+          npm run build
+          npm run test:i18n
+          npm run test:dist
+
+      - name: Commit and push
+        id: push
+        run: |
+          if git diff --cached --quiet; then
+            echo "No translation changes to commit"
+            exit 0
+          fi
+          locales=$(jq -r '[.pending[].locale] | unique | join(", ")' "$RUNNER_TEMP/work/work.json")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit \
+            -m "i18n: update translations (${locales:-prune})" \
+            -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+          for attempt in 1 2; do
+            git pull --rebase origin main && git push origin HEAD:main && break
+            if [ "$attempt" = 2 ]; then exit 1; fi
+            sleep 5
+          done
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   build:
+    name: Build site
+    needs: [detect, commit]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout your repository using git
+      - name: Warn when translations were not published
+        if: needs.commit.result == 'failure' || needs.detect.result == 'failure'
+        run: echo "::warning title=Translations not published::Deploying without new translations; see the detect/translate/commit jobs."
+
+      - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.commit.outputs.sha || github.sha }}
+
       - name: Install, build, and upload your site
         uses: withastro/action@v3
         with:
           node-version: 22
-          # path: . # The root location of your Astro project inside the repository. (optional)
-          # package-manager: pnpm@latest # The Node package manager that should be used to install dependencies and build your site. Automatically detected based on your lockfile. (optional)
 
   deploy:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

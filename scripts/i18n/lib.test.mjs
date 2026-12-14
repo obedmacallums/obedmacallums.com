@@ -1,5 +1,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -291,4 +293,26 @@ test("stamped translation is no longer pending", () => {
     })
   );
   assert.ok(!ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
+});
+
+// ---------- render-prompt ----------
+
+const RENDER = fileURLToPath(new URL("./render-prompt.mjs", import.meta.url));
+
+test("render-prompt fills placeholders for one locale only", () => {
+  const work = findWork({ root, locales: ["es", "pt"], maxPosts: 10 });
+  const workFile = join(root, "work.json");
+  writeFileSync(workFile, JSON.stringify(work));
+  const out = execFileSync("node", [RENDER, workFile, "es"]).toString();
+  assert.match(out, /neutral Latin American Spanish/);
+  assert.match(out, /## Tabla de contenidos/);
+  assert.ok(out.includes("src/content/blog/es/newer.md"));
+  assert.ok(!out.includes("/pt/"));
+  assert.doesNotMatch(out, /\{\{/);
+});
+
+test("render-prompt prints nothing for a locale without work", () => {
+  const workFile = join(root, "work.json");
+  writeFileSync(workFile, JSON.stringify({ pending: [], orphans: [] }));
+  assert.equal(execFileSync("node", [RENDER, workFile, "es"]).toString(), "");
 });
