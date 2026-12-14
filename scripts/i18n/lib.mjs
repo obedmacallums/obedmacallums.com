@@ -169,7 +169,9 @@ const validateMarkdown = (content, sourceContent, { tocHeading } = {}) => {
   const errors = [];
   const { data } = translated;
 
+  // title is always required; description only when the source has one.
   for (const field of ["title", "description"]) {
+    if (field === "description" && !("description" in source.data)) continue;
     if (typeof data[field] !== "string" || data[field].trim() === "") {
       errors.push(`${field} must be a non-empty string`);
     }

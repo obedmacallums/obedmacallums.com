@@ -16,6 +16,15 @@ const tocHeading = [
   ...localeEntries.map(([, meta]) => escapeRegExp(meta.tocHeading)),
 ].join("|");
 
+// remark-collapse labels the <details> with this; match the heading to its locale.
+const tocSummary = (heading: string) => {
+  const meta = localeEntries.find(
+    ([, m]) => m.tocHeading.toLowerCase() === heading.trim().toLowerCase()
+  )?.[1];
+  const template = meta?.tocSummary ?? localesConfig.locales.en.tocSummary;
+  return template.replace("{heading}", heading);
+};
+
 // https://astro.build/config
 export default defineConfig({
   site: SITE.website,
@@ -38,7 +47,7 @@ export default defineConfig({
   markdown: {
     remarkPlugins: [
       [remarkToc, { heading: tocHeading }],
-      [remarkCollapse, { test: tocHeading }],
+      [remarkCollapse, { test: tocHeading, summary: tocSummary }],
     ],
     shikiConfig: {
       // For more themes, visit https://shiki.style/themes

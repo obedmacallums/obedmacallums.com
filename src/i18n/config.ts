@@ -10,6 +10,8 @@ export interface LocaleMeta {
   dateLocale: string;
   ogLocale: string;
   tocHeading: string;
+  /** Label of the collapsed table of contents; {heading} is the heading text. */
+  tocSummary: string;
   promptName: string;
 }
 

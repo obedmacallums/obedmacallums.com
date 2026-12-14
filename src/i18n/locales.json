@@ -9,6 +9,7 @@
       "dateLocale": "en-EN",
       "ogLocale": "en_US",
       "tocHeading": "Table of Contents",
+      "tocSummary": "Open {heading}",
       "promptName": "English"
     },
     "es": {
@@ -19,6 +20,7 @@
       "dateLocale": "es-419",
       "ogLocale": "es_LA",
       "tocHeading": "Tabla de contenidos",
+      "tocSummary": "Abrir tabla de contenidos",
       "promptName": "neutral Latin American Spanish (es-419): use \"computadora\" and \"ustedes\", no voseo, no Spain-specific vocabulary"
     },
     "pt": {
@@ -29,6 +31,7 @@
       "dateLocale": "pt-BR",
       "ogLocale": "pt_BR",
       "tocHeading": "Índice",
+      "tocSummary": "Abrir índice",
       "promptName": "Brazilian Portuguese (pt-BR)"
     }
   }

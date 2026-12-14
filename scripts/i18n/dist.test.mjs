@@ -120,3 +120,71 @@ test("sitemap links language alternates", () => {
     /<xhtml:link rel="alternate" hreflang="es" href="https:\/\/obedmacallums\.com\/es\/"/
   );
 });
+
+const SEEDED = "fastapi-kubernetes-github-actions";
+
+test("translated post is cross-linked with hreflang in both directions", () => {
+  const en = read(`posts/${SEEDED}/index.html`);
+  const es = read(`es/posts/${SEEDED}/index.html`);
+  assert.match(
+    en,
+    new RegExp(
+      `<link rel="alternate" hreflang="es" href="https://obedmacallums\\.com/es/posts/${SEEDED}/"`
+    )
+  );
+  assert.match(
+    es,
+    new RegExp(
+      `<link rel="alternate" hreflang="en" href="https://obedmacallums\\.com/posts/${SEEDED}/"`
+    )
+  );
+  assert.match(
+    es,
+    new RegExp(
+      `<link rel="canonical" href="https://obedmacallums\\.com/es/posts/${SEEDED}/"`
+    )
+  );
+});
+
+test("es home shows no English UI copy", () => {
+  const en = JSON.parse(readFileSync(join(ROOT, "src/i18n/ui/en.json"), "utf8"));
+  const es = JSON.parse(readFileSync(join(ROOT, "src/i18n/ui/es.json"), "utf8"));
+  const html = read("es/index.html");
+  for (const key of Object.keys(en)) {
+    if (key.startsWith("_") || en[key] === es[key] || en[key].includes("{")) {
+      continue;
+    }
+    assert.ok(!html.includes(`>${en[key]}<`), key);
+  }
+});
+
+test("translated post TOC is collapsed", () => {
+  assert.match(
+    read(`es/posts/${SEEDED}/index.html`),
+    /<details>[\s\S]*Tabla de contenidos/i
+  );
+});
+
+test("only translated posts appear in es listings", () => {
+  const html = read("es/posts/index.html");
+  assert.ok(html.includes(`/es/posts/${SEEDED}/`));
+  assert.ok(!html.includes("/es/posts/docker-basics/"));
+});
+
+test("translated about page is indexable", () => {
+  assert.doesNotMatch(read("es/about/index.html"), /name="robots"/);
+});
+
+test("collapsed TOC summary is localized", () => {
+  const es = read(`es/posts/${SEEDED}/index.html`);
+  assert.doesNotMatch(es, /Open Tabla de contenidos/);
+  assert.match(es, /<summary>Abrir tabla de contenidos<\/summary>/);
+  assert.match(
+    read(`pt/posts/${SEEDED}/index.html`),
+    /<summary>Abrir índice<\/summary>/
+  );
+  assert.match(
+    read(`posts/${SEEDED}/index.html`),
+    /<summary>Open Table of Contents<\/summary>/
+  );
+});

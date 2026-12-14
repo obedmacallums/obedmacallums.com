@@ -316,3 +316,12 @@ test("render-prompt prints nothing for a locale without work", () => {
   writeFileSync(workFile, JSON.stringify({ pending: [], orphans: [] }));
   assert.equal(execFileSync("node", [RENDER, workFile, "es"]).toString(), "");
 });
+
+test("page without description in its source passes without one", () => {
+  const source = '---\ntitle: "About"\n---\n\n## Me\n\nHi.\n';
+  const es = '---\ntitle: "Acerca de"\n---\n\n## Yo\n\nHola.\n';
+  const pageItem = { ...mdItem, kind: "page", id: "about" };
+  assert.deepEqual(validateTranslation(pageItem, es, source, opts), []);
+  const noTitle = '---\nfoo: "x"\n---\n\nHola.\n';
+  assert.match(validateTranslation(pageItem, noTitle, source, opts).join(), /title/);
+});
