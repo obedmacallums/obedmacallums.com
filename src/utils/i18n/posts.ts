@@ -30,9 +30,30 @@ export const getPostSlug = (entry: BlogEntry): string => {
   return entry.data.translationOf ?? entry.id.slice(locale.length + 1);
 };
 
-/** Every entry of one locale, unfiltered and unsorted. */
-export const getLocalePosts = async (locale: Locale): Promise<BlogEntry[]> =>
-  getCollection("blog", entry => getEntryLocale(entry) === locale);
+/** Slugs of the English posts that are published (not draft, not scheduled). */
+const publishedEnglishSlugs = async (): Promise<Set<string>> =>
+  new Set(
+    (
+      await getCollection(
+        "blog",
+        entry => getEntryLocale(entry) === DEFAULT_LOCALE && postFilter(entry)
+      )
+    ).map(entry => entry.id)
+  );
+
+/**
+ * Every entry of one locale, unsorted. Translations of an English post that
+ * is drafted, scheduled or deleted are left out, even before CI prunes them.
+ */
+export const getLocalePosts = async (locale: Locale): Promise<BlogEntry[]> => {
+  const entries = await getCollection(
+    "blog",
+    entry => getEntryLocale(entry) === locale
+  );
+  if (locale === DEFAULT_LOCALE) return entries;
+  const published = await publishedEnglishSlugs();
+  return entries.filter(entry => published.has(getPostSlug(entry)));
+};
 
 /** Publishable versions of a post, keyed by locale. */
 export const getPostTranslations = async (
@@ -43,6 +64,8 @@ export const getPostTranslations = async (
     entry => getPostSlug(entry) === slug && postFilter(entry)
   );
   const result: Partial<Record<Locale, BlogEntry>> = {};
+  // No English post, no translations to announce.
+  if (!entries.some(e => getEntryLocale(e) === DEFAULT_LOCALE)) return result;
   for (const locale of LOCALES) {
     const entry = entries.find(e => getEntryLocale(e) === locale);
     if (entry) result[locale] = entry;

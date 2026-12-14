@@ -416,7 +416,7 @@ DRF is an excellent choice when:
 
 It may be overkill if:
 
-- You only need a tiny service with a couple of endpoints —a microframework like FastAPI or Flask may be lighter. See [FastAPI vs Django](/posts/building-apis-fastapi-vs-django-comprehensive-comparison/) for a deeper comparison.
+- You only need a tiny service with a couple of endpoints —a microframework like FastAPI or Flask may be lighter. See [FastAPI vs Django](/posts/fastapi-vs-django-api-comparison/) for a deeper comparison.
 - Your workload is heavily async and streaming-oriented; DRF's async support has improved but is still less mature than FastAPI's.
 
 ## Conclusion
