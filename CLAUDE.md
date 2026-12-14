@@ -153,10 +153,14 @@ English is the main language and the only one written by hand. Spanish (`es`, ne
 - **Do not create translations when writing a new post**: publish it in English only.
 - **UI text**: every visible string goes in `src/i18n/ui/en.json` and is rendered with `useTranslations(locale)` (`src/i18n/ui.ts`). Do not hardcode UI copy in components.
 - **Links**: build internal links with `localizePath(locale, path)` (`src/i18n/paths.ts`) or `postPath(locale, slug)` (`src/utils/i18n/posts.ts`); query posts with `getLocalePosts(locale)`, never a bare `getCollection("blog")` (it would mix languages).
+- **Links inside posts**: write them as English paths (`/posts/<slug>/`). In translations the `rehypeLocalizeLinks` plugin (`src/i18n/links.mjs`) points them to the translated post when it exists and to the English one otherwise.
+- **Translation safety**: the translator writes only into `.i18n-out/`; `scripts/i18n/lib.mjs` (`applyTranslations`) copies a staged file into the repo only if its English source is unchanged since detection and it passes validation (same frontmatter apart from `title`/`description`, same code blocks, no HTML tags or links that are not in the source). A rejected or missing translation keeps the published one.
 - **Pages**: English routes in `src/pages/` and translated routes in `src/pages/[lang]/` are thin wrappers around shared views (`src/views/`) and layouts that take a `locale` prop. The About page lives in the `pages` content collection (`src/content/pages/about.md`).
 - **Adding a language**: add it to `src/i18n/locales.json` (label, langTag, hreflang, dateLocale, ogLocale, tocHeading, tocSummary, promptName) and to the `Locale` type in `src/i18n/config.ts`; the workflow generates its posts, pages and UI dictionary on the next run.
 - **Scripts** (`scripts/i18n/`): `stale.mjs` lists pending work, `stamp.mjs` validates and stamps generated files, `render-prompt.mjs` + `translate-prompt.md` build the translation prompt.
 - **Tests**: `npm run test:i18n` (unit tests of the scripts) and `npm run build && npm run test:dist` (built-site checks, including that every English route in `scripts/i18n/fixtures/en-routes.txt` still exists).
+- **Removing a post**: deleting or drafting a post removes its English URLs on purpose; list those routes in `scripts/i18n/fixtures/en-routes-retired.txt`, or `test:dist` (and the translation workflow) fails.
+- **Formatting**: `src/content/blog/` is excluded from Prettier so it never rewrites published code samples.
 - **Backfill / manual run**: Actions → "Translate and deploy to GitHub Pages" → Run workflow (`max_posts` per language per run, default 8).
 - The "Current Published Posts" list above contains English titles only.
 
