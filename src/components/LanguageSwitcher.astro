@@ -37,13 +37,14 @@ const links = LOCALES.map(code => ({
 </div>
 
 <style>
+  /* Segmented pill: all languages visible, the active one filled. */
   .language-switcher {
-    @apply flex items-center justify-center gap-2 text-sm font-medium;
+    @apply inline-flex items-center rounded-full border border-skin-fill/20 p-0.5 text-[13px] font-medium leading-none;
   }
   .language-switcher a {
-    @apply px-1 py-1 opacity-75 hover:text-skin-accent hover:opacity-100;
+    @apply rounded-full px-2.5 py-2 opacity-75 transition-colors hover:text-skin-accent hover:opacity-100;
   }
   .language-switcher a.active {
-    @apply underline decoration-wavy decoration-2 underline-offset-4 opacity-100;
+    @apply bg-skin-accent text-skin-inverted opacity-100 hover:text-skin-inverted;
   }
 </style>
