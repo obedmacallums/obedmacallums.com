@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listSources } from "./lib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DIST = join(ROOT, "dist");
@@ -187,7 +188,7 @@ test("sitemap links language alternates", () => {
 const fullyTranslated = englishPosts().filter(s => LOCALES.every(l => isTranslated(l, s)));
 const SEEDED = fullyTranslated[0];
 const TOC_POST = fullyTranslated.find(s =>
-  read(`posts/${s}/index.html`).includes("<details>")
+  read(`posts/${s}/index.html`).includes("<summary>Open Table of Contents</summary>")
 );
 
 test("translated post is cross-linked with hreflang in both directions", t => {
@@ -350,4 +351,17 @@ test("collapsed TOC summary is localized", t => {
     read(`posts/${TOC_POST}/index.html`),
     /<summary>Open Table of Contents<\/summary>/
   );
+});
+
+test("drafts and scheduled posts have no page", () => {
+  const soon = Date.now() + 24 * 60 * 60 * 1000;
+  for (const source of listSources(ROOT)) {
+    if (source.kind !== "post" || !(source.draft || source.date > soon)) continue;
+    for (const dir of ["", ...LOCALES.map(l => `${l}/`)]) {
+      assert.ok(
+        !existsSync(join(DIST, `${dir}posts`, source.id, "index.html")),
+        `/${dir}posts/${source.id}/ is published`
+      );
+    }
+  }
 });

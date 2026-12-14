@@ -9,6 +9,7 @@ import { LOCALE_META, type Locale } from "@i18n/config";
 import { alternatesFor } from "@i18n/paths";
 import { useTranslations } from "@i18n/ui";
 import { getLocalePosts, getPostSlug, postPath } from "@utils/i18n/posts";
+import postFilter from "@utils/postFilter";
 
 export interface Props {
   locale: Locale;
@@ -18,7 +19,7 @@ const { locale } = Astro.props;
 const t = useTranslations(locale);
 const alternates = alternatesFor("/archives/");
 
-const posts = (await getLocalePosts(locale)).filter(({ data }) => !data.draft);
+const posts = (await getLocalePosts(locale)).filter(postFilter);
 
 const monthName = (month: string) => {
   const name = new Date(2000, Number(month) - 1, 1).toLocaleString(

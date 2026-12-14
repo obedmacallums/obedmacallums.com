@@ -4,6 +4,7 @@ import type { Locale } from "@i18n/config";
 import getSortedPosts from "@utils/getSortedPosts";
 import getUniqueTags from "@utils/getUniqueTags";
 import getPostsByTag from "@utils/getPostsByTag";
+import postFilter from "@utils/postFilter";
 import { slugifyStr } from "@utils/slugify";
 import { getLocalePosts, getPostSlug } from "./posts";
 
@@ -32,12 +33,11 @@ export const postDetailPaths = async (
 ) => {
   const all = await getLocalePosts(locale);
   const sortedPosts = getSortedPosts(all);
-  return all
-    .filter(({ data }) => !data.draft)
-    .map(post => ({
-      params: { ...params, slug: getPostSlug(post) },
-      props: { post, posts: sortedPosts, locale },
-    }));
+  // Drafts and scheduled posts get no page until they are published.
+  return all.filter(postFilter).map(post => ({
+    params: { ...params, slug: getPostSlug(post) },
+    props: { post, posts: sortedPosts, locale },
+  }));
 };
 
 export const tagPaths = async (
@@ -57,7 +57,7 @@ export const tagPaths = async (
 
 export const postOgPaths = async (locale: Locale, params: ExtraParams = {}) => {
   const posts = (await getLocalePosts(locale)).filter(
-    ({ data }) => !data.draft && !data.ogImage
+    post => postFilter(post) && !post.data.ogImage
   );
   return posts.map(post => ({
     params: { ...params, slug: slugifyStr(post.data.title) },

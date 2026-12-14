@@ -19,6 +19,7 @@
 /posts/10/index.html
 /posts/11/index.html
 /posts/12/index.html
+/posts/13/index.html
 /posts/2/index.html
 /posts/3/index.html
 /posts/4/index.html
@@ -33,6 +34,8 @@
 /posts/advanced-pandas-techniques/index.html
 /posts/advanced-techniques-in-py-torch.png
 /posts/advanced-techniques-in-pytorch/index.html
+/posts/agent-skills-mcp-python/index.html
+/posts/agent-skills-meet-mcp-exposing-your-python-tools-as-reusable-skills.png
 /posts/building-ap-is-with-fast-api-vs-django-a-comprehensive-comparison.png
 /posts/ci-cd-with-git-hub-actions-automated-testing-and-deployment.png
 /posts/copc-cloud-optimized-point-clouds-for-streaming-li-dar.png
@@ -55,6 +58,7 @@
 /posts/gmail-templates-from-drive-chrome-extension.png
 /posts/gmail-templates-from-drive-chrome-extension/index.html
 /posts/gmail-templates-privacy-policy/index.html
+/posts/gsplat-lidar-gaussian-splats/index.html
 /posts/huggingface-transformers/index.html
 /posts/index.html
 /posts/introduction-to-django-python-web-framework/index.html
@@ -82,20 +86,25 @@
 /posts/machine-learning-with-scikit-learn-a-comprehensive-guide.png
 /posts/matplotlib-tutorial-a-comprehensive-guide.png
 /posts/matplotlib-tutorial/index.html
+/posts/open3d-gaussian-splat-rendering/index.html
 /posts/opencv/index.html
 /posts/pdal-point-clouds/index.html
 /posts/plotly-introduction/index.html
 /posts/ply-format/index.html
+/posts/point-cloud-foundation-models-fine-tuning-sonata-and-utonia-for-segmentation.png
+/posts/point-cloud-foundation-models-sonata-utonia/index.html
 /posts/point-cloud-registration-open3d/index.html
 /posts/point-cloud-registration-with-open-3-d-a-complete-guide.png
 /posts/privacy-policy-gmail-templates-from-drive.png
 /posts/processing-point-clouds-with-pdal.png
+/posts/rendering-3-d-gaussian-splats-in-open-3-d-0-20.png
 /posts/semantic-segmentation-of-point-clouds-with-point-net.png
 /posts/semantic-segmentation-pointnet-plus-plus/index.html
 /posts/serving-ml-models-fastapi-onnx/index.html
 /posts/serving-ml-models-in-production-with-fast-api-onnx.png
 /posts/testing-in-python-with-pytest-a-complete-guide.png
 /posts/testing-python-pytest/index.html
+/posts/training-gaussian-splats-from-li-dar-with-gsplat.png
 /posts/understanding-docker-basics-a-comprehensive-guide.png
 /posts/understanding-the-ply-point-cloud-format.png
 /robots.txt
@@ -105,6 +114,8 @@
 /sitemap-index.xml
 /tags/3-d/2/index.html
 /tags/3-d/index.html
+/tags/agent-skills/index.html
+/tags/agents/index.html
 /tags/algorithms/index.html
 /tags/api/index.html
 /tags/architecture/index.html
@@ -124,6 +135,7 @@
 /tags/data-science/2/index.html
 /tags/data-science/index.html
 /tags/data-visualization/index.html
+/tags/deep-learning/2/index.html
 /tags/deep-learning/index.html
 /tags/deployment/index.html
 /tags/development/index.html
@@ -134,9 +146,11 @@
 /tags/docker-compose/index.html
 /tags/docker/index.html
 /tags/fast-api/index.html
+/tags/fastapi/2/index.html
 /tags/fastapi/index.html
 /tags/fine-tuning/index.html
 /tags/framework/index.html
+/tags/gaussian-splatting/2/index.html
 /tags/gaussian-splatting/index.html
 /tags/geospatial/index.html
 /tags/git/index.html
@@ -159,6 +173,7 @@
 /tags/machine-learning/3/index.html
 /tags/machine-learning/index.html
 /tags/matplotlib/index.html
+/tags/mcp/index.html
 /tags/mesh/index.html
 /tags/mlops/index.html
 /tags/nlp/index.html
@@ -174,6 +189,7 @@
 /tags/plotly/index.html
 /tags/ply/index.html
 /tags/point-cloud/2/index.html
+/tags/point-cloud/3/index.html
 /tags/point-cloud/index.html
 /tags/pointnet/index.html
 /tags/privacy-policy/index.html
@@ -186,6 +202,7 @@
 /tags/python/6/index.html
 /tags/python/7/index.html
 /tags/python/8/index.html
+/tags/python/9/index.html
 /tags/python/index.html
 /tags/pytorch/2/index.html
 /tags/pytorch/index.html
@@ -195,6 +212,7 @@
 /tags/scikit-learn/index.html
 /tags/seaborn/index.html
 /tags/security/index.html
+/tags/segmentation/index.html
 /tags/semantic-segmentation/index.html
 /tags/statistics/index.html
 /tags/streamlit/index.html
