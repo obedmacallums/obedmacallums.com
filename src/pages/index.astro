@@ -64,7 +64,7 @@ const socialCount = SOCIALS.filter(social => social.active).length;
             <h2>Recent Posts</h2>
             <ul>
               {recentPosts.map(
-                ({ data, slug }, index) =>
+                ({ data, id: slug }, index) =>
                   index < SITE.postPerIndex && (
                     <Card
                       href={`/posts/${slug}/`}
@@ -85,7 +85,7 @@ const socialCount = SOCIALS.filter(social => social.active).length;
         <section id="featured">
           <h2>Featured</h2>
           <ul>
-            {featuredPosts.map(({ data, slug }) => (
+            {featuredPosts.map(({ data, id: slug }) => (
               <Card
                 href={`/posts/${slug}/`}
                 frontmatter={data}

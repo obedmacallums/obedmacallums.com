@@ -23,4 +23,9 @@ test("every baseline English route still exists", () => {
   assert.deepEqual(missing, []);
 });
 
-export { read, DIST, ROOT };
+test("Suggest Changes links to the markdown source file", () => {
+  assert.match(
+    read("posts/docker-basics/index.html"),
+    /href="https:\/\/github\.com\/obedmacallums\/obedmacallums\.com\/edit\/main\/src\/content\/blog\/docker-basics\.md"/
+  );
+});

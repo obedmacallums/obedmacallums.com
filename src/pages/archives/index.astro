@@ -59,7 +59,7 @@ const MonthMap: Record<string, string> = {
                     <sup class="text-xs">{monthGroup.length}</sup>
                   </div>
                   <ul>
-                    {monthGroup.map(({ data, slug }) => (
+                    {monthGroup.map(({ data, id: slug }) => (
                       <Card href={`/posts/${slug}`} frontmatter={data} />
                     ))}
                   </ul>
