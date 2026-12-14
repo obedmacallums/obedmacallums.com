@@ -6,6 +6,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Translators write here; the workflow collects only the listed targets.
+const STAGING_DIR = ".i18n-out";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 const [workFile, locale] = process.argv.slice(2);
@@ -32,7 +35,7 @@ const values = {
   LOCALE: locale,
   TOC_HEADING: meta.tocHeading,
   ITEMS: items
-    .map(item => `- ${item.kind} ${item.source} → ${item.target}`)
+    .map(item => `- ${item.kind} ${item.source} → ${STAGING_DIR}/${item.target}`)
     .join("\n"),
 };
 

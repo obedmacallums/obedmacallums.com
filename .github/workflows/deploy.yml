@@ -6,9 +6,19 @@ name: Translate and deploy to GitHub Pages
 #   3. validates, stamps and commits them directly to main,
 #   4. builds and deploys the site.
 # A failed translation never blocks the deploy: the site is then deployed
-# from the pushed commit, with the translations that already existed.
+# with the translations that already existed.
 # Pushes made with GITHUB_TOKEN do not trigger workflows, so the deploy runs
 # here instead of in a second workflow.
+#
+# Safety rules:
+# - Runs only for refs/heads/main (also when started by hand).
+# - Detection pins one commit of main (detect.outputs.sha); the translators
+#   read that commit and stamping skips any source that changed since.
+# - Translators write only into .i18n-out/; only the targets listed in the
+#   work file are collected, validated and copied into a fresh checkout of
+#   main. Anything else they write is dropped.
+# - The deploy always builds the latest main, so a queued run can never
+#   publish an older commit over translations a previous run pushed.
 
 on:
   push:
@@ -29,14 +39,18 @@ concurrency:
 jobs:
   detect:
     name: Detect pending translations
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
+      sha: ${{ steps.stale.outputs.sha }}
       locales: ${{ steps.stale.outputs.locales }}
       has_work: ${{ steps.stale.outputs.has_work }}
       has_orphans: ${{ steps.stale.outputs.has_orphans }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -55,6 +69,7 @@ jobs:
           node scripts/i18n/stale.mjs --max-posts "$MAX_POSTS" > "$RUNNER_TEMP/work.json"
           jq -r '.pending[] | "\(.locale) \(.kind) \(.id)"' "$RUNNER_TEMP/work.json"
           {
+            echo "sha=$(git rev-parse HEAD)"
             echo "locales=$(jq -c '[.pending[].locale] | unique' "$RUNNER_TEMP/work.json")"
             echo "has_work=$(jq '.pending | length > 0' "$RUNNER_TEMP/work.json")"
             echo "has_orphans=$(jq '.orphans | length > 0' "$RUNNER_TEMP/work.json")"
@@ -82,6 +97,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -117,6 +135,7 @@ jobs:
             --max-turns 150
             --permission-mode acceptEdits
             --allowedTools "Read,Write,Edit,Glob,Grep"
+            --disallowedTools "Bash,WebFetch,WebSearch,NotebookEdit"
 
       - name: Permissions denied to Claude
         if: always() && steps.claude.outputs.execution_file != ''
@@ -133,12 +152,20 @@ jobs:
         env:
           LOCALE: ${{ matrix.locale }}
         run: |
-          # Copy with full repo paths so the artifact root is always the repo root.
+          # Only the targets of this locale's work list, as regular files from
+          # the staging folder; repo paths are kept under the artifact root.
           mkdir -p "$RUNNER_TEMP/out"
-          for path in "src/content/blog/$LOCALE" "src/content/pages/$LOCALE" "src/i18n/ui/$LOCALE.json"; do
-            if [ -e "$path" ]; then cp -r --parents "$path" "$RUNNER_TEMP/out/"; fi
+          jq -r --arg l "$LOCALE" '.pending[] | select(.locale == $l) | .target' \
+            "$RUNNER_TEMP/work/work.json" | while IFS= read -r target; do
+            src=".i18n-out/$target"
+            if [ -f "$src" ] && [ ! -L "$src" ]; then
+              mkdir -p "$RUNNER_TEMP/out/$(dirname "$target")"
+              cp "$src" "$RUNNER_TEMP/out/$target"
+              echo "collected $target"
+            else
+              echo "::warning title=Translation not produced::$target"
+            fi
           done
-          find "$RUNNER_TEMP/out" -type f | sed "s|$RUNNER_TEMP/out/||"
 
       - name: Upload translations
         if: always()
@@ -187,16 +214,12 @@ jobs:
         with:
           pattern: translation-*
           merge-multiple: true
-          path: .
+          path: ${{ runner.temp }}/staged
 
       - name: Validate and stamp
-        run: node scripts/i18n/stamp.mjs "$RUNNER_TEMP/work/work.json"
-
-      - name: Keep previous versions of rejected translations
         run: |
-          # stamp.mjs deletes rejected files; a translation that was already
-          # published stays live (stale) instead of disappearing.
-          git ls-files --deleted -z -- src/content src/i18n/ui | xargs -0 -r git checkout --
+          mkdir -p "$RUNNER_TEMP/staged"
+          node scripts/i18n/stamp.mjs "$RUNNER_TEMP/work/work.json" "$RUNNER_TEMP/staged"
 
       - name: Prune orphaned translations
         run: node scripts/i18n/stale.mjs --prune --max-posts 0 > /dev/null
@@ -230,9 +253,17 @@ jobs:
           git commit \
             -m "i18n: update translations (${locales:-prune})" \
             -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
-          for attempt in 1 2; do
-            git pull --rebase origin main && git push origin HEAD:main && break
-            if [ "$attempt" = 2 ]; then exit 1; fi
+          # If main moved while we worked, rebase and test again before pushing,
+          # so what lands on main is always a tested tree.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            if ! git merge-base --is-ancestor origin/main HEAD; then
+              git rebase origin/main || { git rebase --abort; exit 1; }
+              npm run build
+              npm run test:dist
+            fi
+            git push origin HEAD:main && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
             sleep 5
           done
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -240,17 +271,19 @@ jobs:
   build:
     name: Build site
     needs: [detect, commit]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - name: Warn when translations were not published
         if: needs.commit.result == 'failure' || needs.detect.result == 'failure'
         run: echo "::warning title=Translations not published::Deploying without new translations; see the detect/translate/commit jobs."
 
+      # Latest main, not the event's commit: runs are serialized, so this
+      # always includes every translation a previous run pushed.
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.commit.outputs.sha || github.sha }}
+          ref: main
 
       - name: Install, build, and upload your site
         uses: withastro/action@v3

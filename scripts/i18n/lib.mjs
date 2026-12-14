@@ -2,8 +2,14 @@
 // Pure Node (no Astro): English sources are hashed, and every translation
 // records the hash of the source it was made from.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import matter from "gray-matter";
 import { slug as githubSlug } from "github-slugger";
 
@@ -38,6 +44,19 @@ const listMarkdown = dir =>
     ? readdirSync(dir, { withFileTypes: true })
         .filter(entry => entry.isFile() && entry.name.endsWith(".md"))
         .map(entry => entry.name)
+    : [];
+
+/** Markdown files under dir and its subfolders, as paths relative to dir. */
+const listMarkdownDeep = (dir, prefix = "") =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+        if (entry.isDirectory()) {
+          return listMarkdownDeep(join(dir, entry.name), `${prefix}${entry.name}/`);
+        }
+        return entry.isFile() && entry.name.endsWith(".md")
+          ? [`${prefix}${entry.name}`]
+          : [];
+      })
     : [];
 
 const markdownSources = (root, dir, kind) =>
@@ -127,7 +146,7 @@ export const findWork = ({ root, locales, maxPosts }) => {
       ["page", PAGES_DIR],
       ["post", BLOG_DIR],
     ]) {
-      for (const name of listMarkdown(join(root, dir, locale))) {
+      for (const name of listMarkdownDeep(join(root, dir, locale))) {
         if (!live.has(`${kind}:${name.replace(/\.md$/, "")}`)) {
           orphans.push(`${dir}/${locale}/${name}`);
         }
@@ -140,7 +159,8 @@ export const findWork = ({ root, locales, maxPosts }) => {
 
 // ---------- validation and stamping ----------
 
-const COPIED_FIELDS = ["pubDatetime", "modDatetime", "featured", "draft", "tags"];
+// Frontmatter fields the translator writes; every other field is copied.
+const TRANSLATED_FIELDS = ["title", "description"];
 const TOC_SOURCE = /^##\s+table of contents\s*$/im;
 
 const normalize = value =>
@@ -158,7 +178,73 @@ const parseMarkdown = text => {
   return { data: parsed.data, body: parsed.content };
 };
 
-const validateMarkdown = (content, sourceContent, { tocHeading } = {}) => {
+/** Markdown prose without fenced code blocks and inline code spans. */
+const prose = body =>
+  body
+    .replace(/\r\n/g, "\n")
+    .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "")
+    .replace(/(`+)[^`]*?\1/g, "");
+
+const AUTOLINK = /<([a-z][a-z0-9+.-]*:[^>\s]*)>/gi;
+const TAG = /<\/?([a-z][\w-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>/gi;
+const ATTR = /([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g;
+const URL_ATTRS = new Set(["href", "src", "srcset", "action", "formaction", "poster", "data", "cite"]);
+
+const unquote = value => (value ?? "").replace(/^["']|["']$/g, "");
+const trimUrl = url => url.replace(/[.,;:!?'"*_~]+$/, "");
+
+/** HTML tags (name + attribute names) and every URL a Markdown body links to. */
+const references = body => {
+  let text = prose(body);
+  const urls = [];
+  text = text.replace(AUTOLINK, (_, url) => {
+    urls.push(url);
+    return " ";
+  });
+  const tags = [];
+  for (const [, name, attrs] of text.matchAll(TAG)) {
+    const names = [];
+    for (const [, attr, value] of attrs.matchAll(ATTR)) {
+      names.push(attr.toLowerCase());
+      if (URL_ATTRS.has(attr.toLowerCase())) urls.push(unquote(value));
+    }
+    tags.push(`${name.toLowerCase()}[${names.sort().join(",")}]`);
+  }
+  for (const [, url] of text.matchAll(/\]\(\s*<?([^)\s>]+)/g)) urls.push(url);
+  for (const [, url] of text.matchAll(/^[ \t]*\[[^\]]+\]:\s*<?([^\s>]+)/gm)) {
+    urls.push(url);
+  }
+  for (const [url] of text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>()[\]]+/gi)) {
+    urls.push(trimUrl(url));
+  }
+  return { tags, urls: urls.map(url => url.trim()).filter(Boolean) };
+};
+
+/** A translated internal link may carry the locale prefix of its translation. */
+const stripLocale = (url, locale) =>
+  locale && (url === `/${locale}` || url.startsWith(`/${locale}/`))
+    ? url.slice(locale.length + 1) || "/"
+    : url;
+
+const validateReferences = (body, sourceBody, locale) => {
+  const source = references(sourceBody);
+  const translated = references(body);
+  const errors = [];
+  const sourceTags = new Set(source.tags);
+  for (const tag of new Set(translated.tags)) {
+    if (!sourceTags.has(tag)) errors.push(`HTML not in the source: <${tag}>`);
+  }
+  const sourceUrls = new Set(source.urls.map(trimUrl));
+  for (const url of new Set(translated.urls)) {
+    if (url.startsWith("#")) continue; // in-page anchors follow translated headings
+    if (!sourceUrls.has(trimUrl(stripLocale(url, locale)))) {
+      errors.push(`link not in the source: ${url.slice(0, 120)}`);
+    }
+  }
+  return errors;
+};
+
+const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) => {
   let translated;
   try {
     translated = parseMarkdown(content);
@@ -170,18 +256,20 @@ const validateMarkdown = (content, sourceContent, { tocHeading } = {}) => {
   const { data } = translated;
 
   // title is always required; description only when the source has one.
-  for (const field of ["title", "description"]) {
+  for (const field of TRANSLATED_FIELDS) {
     if (field === "description" && !("description" in source.data)) continue;
     if (typeof data[field] !== "string" || data[field].trim() === "") {
       errors.push(`${field} must be a non-empty string`);
     }
   }
-  if ("slug" in data) errors.push("slug must not be set in a translation");
-  for (const field of COPIED_FIELDS) {
-    if (field in source.data || field in data) {
-      if (normalize(data[field]) !== normalize(source.data[field])) {
-        errors.push(`${field} must be copied unchanged from the source`);
-      }
+  for (const field of Object.keys(data)) {
+    if (field === "slug") errors.push("slug must not be set in a translation");
+    else if (!(field in source.data)) errors.push(`${field} is not in the source`);
+  }
+  for (const field of Object.keys(source.data)) {
+    if (TRANSLATED_FIELDS.includes(field) || field === "slug") continue;
+    if (normalize(data[field]) !== normalize(source.data[field])) {
+      errors.push(`${field} must be copied unchanged from the source`);
     }
   }
   if (translated.body.trim() === "") errors.push("body is empty");
@@ -199,10 +287,14 @@ const validateMarkdown = (content, sourceContent, { tocHeading } = {}) => {
       errors.push(`table of contents heading must be "## ${tocHeading}"`);
     }
   }
+  errors.push(...validateReferences(translated.body, source.body, locale));
   return errors;
 };
 
 const visibleKeys = dict => Object.keys(dict).filter(k => !k.startsWith("_"));
+const isPlainObject = value =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const HTML_IN_TEXT = /<[a-z!/?]/i;
 
 const validateJson = (content, sourceContent) => {
   let dict;
@@ -211,7 +303,9 @@ const validateJson = (content, sourceContent) => {
   } catch (error) {
     return [`not valid JSON: ${error.message}`];
   }
+  if (!isPlainObject(dict)) return ["must be a JSON object"];
   const source = JSON.parse(sourceContent);
+  if (!isPlainObject(source)) return ["source is not a JSON object"];
   const errors = [];
   for (const key of visibleKeys(source)) {
     if (!(key in dict)) {
@@ -220,6 +314,8 @@ const validateJson = (content, sourceContent) => {
       errors.push(`${key} must be a string`);
     } else if (placeholders(dict[key]) !== placeholders(source[key])) {
       errors.push(`${key} must keep the placeholders of the source`);
+    } else if (HTML_IN_TEXT.test(dict[key]) && !HTML_IN_TEXT.test(source[key])) {
+      errors.push(`${key} must not contain HTML`);
     }
   }
   for (const key of visibleKeys(dict)) {
@@ -232,9 +328,13 @@ const validateJson = (content, sourceContent) => {
 export const validateTranslation = (item, content, sourceContent, options) =>
   item.kind === "ui"
     ? validateJson(content, sourceContent)
-    : validateMarkdown(content, sourceContent, options);
+    : validateMarkdown(content, sourceContent, {
+        locale: item.locale,
+        ...options,
+      });
 
 const STAMP_KEYS = ["translationOf", "sourceHash", "translatedAt"];
+const STAMP_LINE = new RegExp(`^\\s*["']?(${STAMP_KEYS.join("|")})["']?\\s*:`);
 
 /** Writes translationOf/sourceHash/translatedAt at the end of the frontmatter. */
 export const stampMarkdown = (content, meta) => {
@@ -243,7 +343,7 @@ export const stampMarkdown = (content, meta) => {
   if (!match) throw new Error("translation has no frontmatter");
   const kept = match[1]
     .split("\n")
-    .filter(line => !STAMP_KEYS.some(key => line.startsWith(`${key}:`)));
+    .filter(line => !STAMP_LINE.test(line));
   const added = STAMP_KEYS.map(key => `${key}: ${JSON.stringify(meta[key])}`);
   return `---\n${[...kept, ...added].join("\n")}\n---\n${text.slice(match[0].length)}`;
 };
@@ -256,4 +356,65 @@ export const stampJson = (content, meta) => {
   out._sourceHash = meta.sourceHash;
   out._translatedAt = meta.translatedAt;
   return `${JSON.stringify(out, null, 2)}\n`;
+};
+
+/**
+ * Moves translated files from the staging folder into the repository.
+ * Only the targets of `pending` are read. A target is written only when its
+ * source is unchanged since detection (same hash) and the staged file passes
+ * validation; otherwise the published translation, if any, stays as it is
+ * and keeps its old sourceHash, so the next run retries it.
+ */
+export const applyTranslations = ({
+  root,
+  pending,
+  stagedDir,
+  locales,
+  translatedAt,
+}) => {
+  const result = { stamped: [], rejected: [], missing: [], skipped: [] };
+  for (const item of pending) {
+    const { target } = item;
+    try {
+      if (
+        target !== targetPath(item.kind, item.id, item.locale) ||
+        target.split("/").includes("..")
+      ) {
+        result.rejected.push({ target, reason: "unexpected target path" });
+        continue;
+      }
+      const sourcePath = join(root, item.source);
+      if (!existsSync(sourcePath)) {
+        result.skipped.push({ target, reason: "source was deleted" });
+        continue;
+      }
+      const sourceContent = readText(sourcePath);
+      if (sha256(sourceContent) !== item.hash) {
+        result.skipped.push({ target, reason: "source changed after detection" });
+        continue;
+      }
+      const staged = join(stagedDir, target);
+      if (!existsSync(staged)) {
+        result.missing.push({ target, reason: "not generated" });
+        continue;
+      }
+      const content = readText(staged);
+      const errors = validateTranslation(item, content, sourceContent, {
+        tocHeading: locales[item.locale]?.tocHeading,
+      });
+      if (errors.length > 0) {
+        result.rejected.push({ target, reason: errors.join("; ") });
+        continue;
+      }
+      const meta = { translationOf: item.id, sourceHash: item.hash, translatedAt };
+      const out =
+        item.kind === "ui" ? stampJson(content, meta) : stampMarkdown(content, meta);
+      mkdirSync(dirname(join(root, target)), { recursive: true });
+      writeFileSync(join(root, target), out);
+      result.stamped.push(target);
+    } catch (error) {
+      result.rejected.push({ target, reason: error.message });
+    }
+  }
+  return result;
 };

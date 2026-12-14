@@ -2,10 +2,20 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import matter from "gray-matter";
+import { localizeHref } from "../../src/i18n/links.mjs";
 import {
+  applyTranslations,
   englishPostId,
   findWork,
   sha256,
@@ -272,7 +282,7 @@ test("stampMarkdown appends meta at the end and is idempotent", () => {
     once,
     /description: "Aprende Docker"\ntranslationOf: "docker-basics"\nsourceHash: "[0-9a-f]{64}"\ntranslatedAt: "[^"]+"\n---\n/
   );
-  assert.deepEqual(validateTranslation(mdItem, once, sourceMd, opts), []);
+  assert.equal(matter(once).data.sourceHash, meta.sourceHash);
 });
 
 test("stampJson adds _sourceHash and _translatedAt", () => {
@@ -306,7 +316,8 @@ test("render-prompt fills placeholders for one locale only", () => {
   const out = execFileSync("node", [RENDER, workFile, "es"]).toString();
   assert.match(out, /neutral Latin American Spanish/);
   assert.match(out, /## Tabla de contenidos/);
-  assert.ok(out.includes("src/content/blog/es/newer.md"));
+  assert.ok(out.includes("→ .i18n-out/src/content/blog/es/newer.md"));
+  assert.doesNotMatch(out, /prefixing/); // internal links stay as in the source
   assert.ok(!out.includes("/pt/"));
   assert.doesNotMatch(out, /\{\{/);
 });
@@ -324,4 +335,214 @@ test("page without description in its source passes without one", () => {
   assert.deepEqual(validateTranslation(pageItem, es, source, opts), []);
   const noTitle = '---\nfoo: "x"\n---\n\nHola.\n';
   assert.match(validateTranslation(pageItem, noTitle, source, opts).join(), /title/);
+});
+
+// ---------- hardening (review findings) ----------
+
+const withBody = (md, extra) => md.replace("Introducción.", `Introducción.\n\n${extra}`);
+const srcWith = extra => sourceMd.replace("Intro.", `Intro.\n\n${extra}`);
+
+test("raw HTML that is not in the source is rejected", () => {
+  const bad = withBody(goodEs, '<script>alert("x")</script>');
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /HTML/);
+  const handler = withBody(goodEs, '<img src="/a.png" onerror="alert(1)">');
+  assert.match(validateTranslation(mdItem, handler, sourceMd, opts).join(), /HTML/);
+});
+
+test("HTML from the source may keep its tags with translated text", () => {
+  const src = srcWith('<figure><img src="/a.png" alt="A cat"></figure>');
+  const es = withBody(goodEs, '<figure><img src="/a.png" alt="Un gato"></figure>');
+  assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
+});
+
+test("links that are not in the source are rejected", () => {
+  for (const link of [
+    "[gana](https://evil.example/)",
+    "[x](javascript:alert(1))",
+    "![x](https://evil.example/p.png)",
+    "<https://evil.example/>",
+  ]) {
+    const bad = withBody(goodEs, link);
+    assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /link/, link);
+  }
+});
+
+test("source links may stay as they are or gain the locale prefix", () => {
+  const src = srcWith("[FastAPI](/posts/intro/) and [docs](https://fastapi.tiangolo.com/)");
+  const same = withBody(goodEs, "[FastAPI](/posts/intro/) y [docs](https://fastapi.tiangolo.com/)");
+  const prefixed = withBody(goodEs, "[FastAPI](/es/posts/intro/) y [docs](https://fastapi.tiangolo.com/)");
+  assert.deepEqual(validateTranslation(mdItem, same, src, opts), []);
+  assert.deepEqual(validateTranslation(mdItem, prefixed, src, opts), []);
+});
+
+test("links inside code are not checked", () => {
+  const es = goodEs.replace("docker build .", "curl https://example.com/install.sh");
+  const src = sourceMd.replace("docker build .", "curl https://example.com/install.sh");
+  assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
+});
+
+test("frontmatter fields that are not in the source are rejected", () => {
+  for (const extra of [
+    'canonicalURL: "https://evil.example/"',
+    "editPost:\n  url: https://evil.example/",
+    'ogImage: "https://evil.example/og.png"',
+  ]) {
+    const bad = goodEs.replace("featured: false", `${extra}\nfeatured: false`);
+    assert.ok(validateTranslation(mdItem, bad, sourceMd, opts).length > 0, extra);
+  }
+});
+
+test("every field other than title and description is copied unchanged", () => {
+  const bad = goodEs.replace("author: Obed Macallums", "author: Someone Else");
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /author/);
+});
+
+test("stamp fields written by the translator are rejected", () => {
+  const bad = goodEs.replace("featured: false", 'translationOf: "other-post"\nfeatured: false');
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /translationOf/);
+});
+
+test("ui json that is not a plain object is rejected without throwing", () => {
+  for (const content of ["null", "[]", '"Inicio"', "3"]) {
+    assert.ok(validateTranslation(uiItem, content, enJson, opts).length > 0, content);
+  }
+});
+
+test("ui json values with HTML are rejected", () => {
+  const es = JSON.stringify({
+    "search.resultsOne": "Se encontró {count} resultado para '{query}'",
+    "nav.home": '<img src=x onerror="alert(1)">',
+  });
+  assert.match(validateTranslation(uiItem, es, enJson, opts).join(), /nav\.home/);
+});
+
+test("stampMarkdown replaces quoted stamp keys instead of duplicating them", () => {
+  const quoted = goodEs.replace("featured: false", '"sourceHash": "old"\nfeatured: false');
+  const out = stampMarkdown(quoted, meta);
+  assert.equal((out.match(/sourceHash/g) ?? []).length, 1);
+  assert.equal(matter(out).data.sourceHash, meta.sourceHash);
+});
+
+test("orphans are found in nested folders and nested ids are kept", () => {
+  write(
+    "src/content/blog/guide.md",
+    post({ title: "Guide", date: "2026-04-01T00:00:00Z", slug: "guides/intro" })
+  );
+  write("src/content/blog/es/guides/intro.md", translation("guide.md"));
+  write("src/content/blog/es/guides/old.md", translation("old.md"));
+  const { orphans } = findWork({ root, locales: ["es"], maxPosts: 10 });
+  assert.deepEqual(orphans, ["src/content/blog/es/guides/old.md"]);
+});
+
+// applyTranslations: staged outputs → validated, stamped repo files.
+const stagedRoot = () => join(root, ".staged");
+const stage = (path, content) => {
+  mkdirSync(dirname(join(stagedRoot(), path)), { recursive: true });
+  writeFileSync(join(stagedRoot(), path), content);
+};
+const newerSource = () => post({ title: "Newer", date: "2026-02-01T00:00:00Z" });
+const newerItem = () => ({
+  locale: "es",
+  kind: "post",
+  id: "newer",
+  source: "src/content/blog/newer.md",
+  target: "src/content/blog/es/newer.md",
+  hash: sha256(newerSource()),
+});
+const goodNewerEs = () =>
+  newerSource()
+    .replace('title: "Newer"', 'title: "Más nuevo"')
+    .replace('description: "About Newer"', 'description: "Sobre lo nuevo"')
+    .replace("Body of Newer.", "Cuerpo.");
+const apply = pending =>
+  applyTranslations({
+    root,
+    pending,
+    stagedDir: stagedRoot(),
+    locales: { es: { tocHeading: "Tabla de contenidos" } },
+    translatedAt: meta.translatedAt,
+  });
+const OLD = "---\ntitle: \"Viejo\"\nsourceHash: \"old\"\n---\n\nViejo.\n";
+
+test("valid staged translation is stamped into its target", () => {
+  stage("src/content/blog/es/newer.md", goodNewerEs());
+  const result = apply([newerItem()]);
+  assert.deepEqual(result.stamped, ["src/content/blog/es/newer.md"]);
+  const out = readFileSync(join(root, "src/content/blog/es/newer.md"), "utf8");
+  assert.equal(matter(out).data.sourceHash, newerItem().hash);
+  assert.equal(matter(out).data.translationOf, "newer");
+});
+
+test("missing staged translation leaves the published one untouched", () => {
+  write("src/content/blog/es/newer.md", OLD);
+  const result = apply([newerItem()]);
+  assert.equal(result.missing.length, 1);
+  assert.equal(readFileSync(join(root, "src/content/blog/es/newer.md"), "utf8"), OLD);
+});
+
+test("rejected staged translation leaves the published one untouched", () => {
+  write("src/content/blog/es/newer.md", OLD);
+  stage("src/content/blog/es/newer.md", withBody(goodNewerEs(), "<script>x</script>"));
+  stage(
+    "src/content/blog/es/newer.md",
+    goodNewerEs().replace("Cuerpo.", "Cuerpo.\n\n<script>x</script>")
+  );
+  const result = apply([newerItem()]);
+  assert.equal(result.rejected.length, 1);
+  assert.equal(readFileSync(join(root, "src/content/blog/es/newer.md"), "utf8"), OLD);
+});
+
+test("translation of a source that changed after detection is skipped", () => {
+  stage("src/content/blog/es/newer.md", goodNewerEs());
+  write("src/content/blog/newer.md", newerSource().replace("Body of Newer.", "Edited."));
+  const result = apply([newerItem()]);
+  assert.equal(result.skipped.length, 1);
+  assert.ok(!existsSync(join(root, "src/content/blog/es/newer.md")));
+});
+
+test("translation of a deleted source is skipped", () => {
+  stage("src/content/blog/es/newer.md", goodNewerEs());
+  rmSync(join(root, "src/content/blog/newer.md"));
+  assert.equal(apply([newerItem()]).skipped.length, 1);
+});
+
+test("one failing item does not stop the others", () => {
+  mkdirSync(join(stagedRoot(), "src/i18n/ui/es.json"), { recursive: true }); // EISDIR
+  stage("src/content/blog/es/newer.md", goodNewerEs());
+  const uiSource = readFileSync(join(root, "src/i18n/ui/en.json"), "utf8");
+  const ui = {
+    locale: "es",
+    kind: "ui",
+    id: "ui",
+    source: "src/i18n/ui/en.json",
+    target: "src/i18n/ui/es.json",
+    hash: sha256(uiSource),
+  };
+  const result = apply([ui, newerItem()]);
+  assert.equal(result.rejected.length, 1);
+  assert.deepEqual(result.stamped, ["src/content/blog/es/newer.md"]);
+});
+
+test("only targets listed in the work file are read from the staging folder", () => {
+  stage("src/content/blog/es/newer.md", goodNewerEs());
+  stage("src/components/Evil.astro", "<script>x</script>");
+  apply([newerItem()]);
+  assert.ok(!existsSync(join(root, "src/components/Evil.astro")));
+});
+
+// ---------- link localization ----------
+
+test("localizeHref points internal links to the locale when the page exists", () => {
+  const has = slug => slug === "translated";
+  assert.equal(localizeHref("/posts/translated/", "es", has), "/es/posts/translated/");
+  assert.equal(localizeHref("/posts/translated/#setup", "es", has), "/es/posts/translated/#setup");
+  assert.equal(localizeHref("/posts/missing/", "es", has), "/posts/missing/");
+  assert.equal(localizeHref("/es/posts/missing/", "es", has), "/posts/missing/");
+  assert.equal(localizeHref("/es/posts/translated/", "es", has), "/es/posts/translated/");
+  assert.equal(localizeHref("/tags/docker/", "pt", has), "/pt/tags/docker/");
+  assert.equal(localizeHref("/about/", "pt", has), "/pt/about/");
+  assert.equal(localizeHref("/", "es", has), "/es/");
+  assert.equal(localizeHref("/assets/diagram.png", "es", has), "/assets/diagram.png");
+  assert.equal(localizeHref("https://example.com/posts/x/", "es", has), "https://example.com/posts/x/");
+  assert.equal(localizeHref("#local", "es", has), "#local");
 });
