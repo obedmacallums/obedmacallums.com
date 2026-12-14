@@ -1,0 +1,17 @@
+---
+import PostDetails from "@layouts/PostDetails.astro";
+import { TRANSLATED_LOCALES } from "@i18n/config";
+import { postDetailPaths } from "@utils/i18n/routes";
+
+export async function getStaticPaths() {
+  return (
+    await Promise.all(
+      TRANSLATED_LOCALES.map(lang => postDetailPaths(lang, { lang }))
+    )
+  ).flat();
+}
+
+const { post, posts, locale } = Astro.props;
+---
+
+<PostDetails {post} {posts} {locale} />

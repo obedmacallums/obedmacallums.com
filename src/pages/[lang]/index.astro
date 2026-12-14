@@ -1,0 +1,10 @@
+---
+import HomeView from "@views/HomeView.astro";
+import { langPaths } from "@utils/i18n/langPaths";
+
+export const getStaticPaths = langPaths;
+
+const { locale } = Astro.props;
+---
+
+<HomeView {locale} />

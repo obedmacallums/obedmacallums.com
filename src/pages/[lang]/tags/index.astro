@@ -1,0 +1,10 @@
+---
+import TagsView from "@views/TagsView.astro";
+import { langPaths } from "@utils/i18n/langPaths";
+
+export const getStaticPaths = langPaths;
+
+const { locale } = Astro.props;
+---
+
+<TagsView {locale} />

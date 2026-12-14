@@ -1,0 +1,17 @@
+---
+import Posts from "@layouts/Posts.astro";
+import type { GetStaticPaths } from "astro";
+import { TRANSLATED_LOCALES } from "@i18n/config";
+import { postsIndexPaths } from "@utils/i18n/routes";
+
+export const getStaticPaths = (async ({ paginate }) =>
+  (
+    await Promise.all(
+      TRANSLATED_LOCALES.map(lang => postsIndexPaths(lang, paginate, { lang }))
+    )
+  ).flat()) satisfies GetStaticPaths;
+
+const { page, locale } = Astro.props;
+---
+
+<Posts {page} {locale} />

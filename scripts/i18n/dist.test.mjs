@@ -66,3 +66,57 @@ test("English UI copy is unchanged", () => {
     assert.ok(html.includes(s), s);
   }
 });
+
+for (const [l, tag] of [
+  ["es", "es-419"],
+  ["pt", "pt-BR"],
+]) {
+  test(`${l} home exists with lang ${tag}`, () => {
+    const html = read(`${l}/index.html`);
+    assert.match(html, new RegExp(`<html[^>]*lang="${tag}"`));
+    assert.match(
+      html,
+      /hreflang="x-default" href="https:\/\/obedmacallums\.com\/"/
+    );
+  });
+
+  test(`${l} pages only link localized internal routes`, () => {
+    for (const p of [
+      "index.html",
+      "posts/index.html",
+      "tags/index.html",
+      "archives/index.html",
+      "search/index.html",
+      "about/index.html",
+    ]) {
+      const html = read(`${l}/${p}`);
+      assert.doesNotMatch(
+        html,
+        // The language switcher's English link is the only allowed exception.
+        /href="\/(posts|tags|archives|search|about)\/[^"]*"(?! hreflang="en")/,
+        `${l}/${p}`
+      );
+    }
+  });
+
+  test(`${l} 404, rss and og exist`, () => {
+    for (const p of ["404/index.html", "rss.xml", "og.png"]) {
+      assert.ok(existsSync(join(DIST, l, p)), p);
+    }
+  });
+}
+
+test("root 404 redirects localized paths", () => {
+  assert.match(read("404.html"), /location\.replace/);
+});
+
+test("about keeps its English URL", () => {
+  assert.match(read("about/index.html"), /<h1[^>]*>About<\/h1>/);
+});
+
+test("sitemap links language alternates", () => {
+  assert.match(
+    read("sitemap-0.xml"),
+    /<xhtml:link rel="alternate" hreflang="es" href="https:\/\/obedmacallums\.com\/es\/"/
+  );
+});

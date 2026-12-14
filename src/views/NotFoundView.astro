@@ -3,7 +3,7 @@ import Layout from "@layouts/Layout.astro";
 import Header from "@components/Header.astro";
 import Footer from "@components/Footer.astro";
 import LinkButton from "@components/LinkButton.astro";
-import type { Locale } from "@i18n/config";
+import { DEFAULT_LOCALE, TRANSLATED_LOCALES, type Locale } from "@i18n/config";
 import { localizePath } from "@i18n/paths";
 import { useTranslations } from "@i18n/ui";
 
@@ -16,6 +16,23 @@ const t = useTranslations(locale);
 ---
 
 <Layout title={`${t("notFound.title")} | ${t("site.title")}`} locale={locale}>
+  {
+    locale === DEFAULT_LOCALE ? (
+      // GitHub Pages only serves /404.html: send visitors of a localized
+      // path to that locale's 404 page.
+      <script
+        is:inline
+        slot="head"
+        define:vars={{ locales: TRANSLATED_LOCALES }}
+      >
+        const match = location.pathname.match( new RegExp("^/(" +
+        locales.join("|") + ")/") ); if (match) location.replace("/" + match[1]
+        + "/404/");
+      </script>
+    ) : (
+      <meta name="robots" content="noindex" slot="head" />
+    )
+  }
   <Header locale={locale} />
 
   <main id="main-content">
