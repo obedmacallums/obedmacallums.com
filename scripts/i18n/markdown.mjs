@@ -38,6 +38,29 @@ const URL_PROPS = new Set([
   "icon",
 ]);
 
+const textOf = node =>
+  node.type === "text" ? node.value : (node.children ?? []).map(textOf).join("");
+
+const hasDescendant = (node, tagName) =>
+  (node.children ?? []).some(
+    child =>
+      (child.type === "element" && child.tagName === tagName) ||
+      hasDescendant(child, tagName)
+  );
+
+/** Items of `a` missing from `b`, counting repeats. */
+const missingFrom = (a, b) => {
+  const counts = new Map();
+  for (const item of b) counts.set(item, (counts.get(item) ?? 0) + 1);
+  const missing = [];
+  for (const item of a) {
+    const left = counts.get(item) ?? 0;
+    if (left > 0) counts.set(item, left - 1);
+    else missing.push(item);
+  }
+  return missing;
+};
+
 /** Code, headings, images, rendered elements and URLs of a Markdown body. */
 export const analyzeMarkdown = body => {
   const tree = markdown.parse(body);
@@ -55,12 +78,25 @@ export const analyzeMarkdown = body => {
       facts.code.push({ lang: (node.lang ?? "").toLowerCase(), value: node.value });
     } else if (node.type === "inlineCode") facts.inline.push(node.value);
     else if (node.type === "heading") facts.headings.push(node.depth);
-    else if (node.type === "image") facts.images.push(node.url);
     else if (node.type === "text") facts.textLength += node.value.length;
   });
+  // Code that Markdown itself produced; any other <pre>/<code> is raw HTML.
+  const markdownCode = new Set([
+    ...facts.code.map(block => block.value),
+    ...facts.inline,
+  ]);
+  facts.rawCode = [];
   walk(toHtml.runSync(tree), node => {
     if (node.type === "raw") facts.elements.push({ tag: "#raw", props: [] });
     if (node.type !== "element") return;
+    if (node.tagName === "img") facts.images.push(String(node.properties?.src ?? ""));
+    if (
+      node.tagName === "code" ||
+      (node.tagName === "pre" && !hasDescendant(node, "code"))
+    ) {
+      const text = textOf(node).replace(/\n$/, "");
+      if (!markdownCode.has(text)) facts.rawCode.push(text);
+    }
     const properties = node.properties ?? {};
     facts.elements.push({
       tag: node.tagName,
@@ -70,7 +106,9 @@ export const analyzeMarkdown = body => {
     });
     for (const [name, value] of Object.entries(properties)) {
       if (URL_PROPS.has(name.toLowerCase())) {
-        facts.urls.push(...[value].flat().map(v => String(v).trim()));
+        for (const url of [value].flat()) {
+          facts.urls.push({ where: `${node.tagName}.${name.toLowerCase()}`, url: String(url).trim() });
+        }
       }
     }
   });
@@ -156,29 +194,103 @@ const TEXT_BLOCKS = new Set(["", "text", "txt", "plain", "plaintext", "tree", "o
 const BLOCK_COMMENTS = new Set([...SLASH_COMMENTS, "css", "scss", "less", "sql"]);
 const MARKUP_COMMENTS = new Set(["html", "xml", "svg", "vue", "svelte", "astro", "markdown", "md", "mdx", "xhtml"]);
 
+// String delimiters per language, so comment markers inside strings stay code.
+const JS_LIKE = new Set(["js", "javascript", "mjs", "cjs", "jsx", "ts", "typescript", "tsx", "astro"]);
+const quotesFor = lang => {
+  if (PYTHON.has(lang)) return { chars: ['"', "'"], triple: true };
+  if (JS_LIKE.has(lang)) return { chars: ['"', "'", "`"], triple: false };
+  if (lang === "rust" || lang === "rs") return { chars: ['"'], triple: false };
+  if (SLASH_COMMENTS.has(lang) || DASH_COMMENTS.has(lang)) {
+    return { chars: ['"', "'"], triple: false };
+  }
+  if (["bash", "sh", "shell", "zsh", "ruby", "rb", "perl", "r", "powershell", "ps1"].includes(lang)) {
+    return { chars: ['"', "'"], triple: false };
+  }
+  return { chars: [], triple: false }; // yaml, ini, text, console...: no string tracking
+};
+
+/**
+ * Removes line comments that start with one of `markers` (at line start or
+ * after whitespace), skipping anything inside string literals.
+ */
+const stripLineComments = (code, markers, quotes) => {
+  let out = "";
+  let inString = null; // the closing delimiter while inside a string
+  let i = 0;
+  while (i < code.length) {
+    const ch = code[i];
+    if (inString) {
+      if (inString.length === 3 && code.startsWith(inString, i)) {
+        out += inString;
+        i += 3;
+        inString = null;
+      } else if (inString.length === 1 && ch === "\\") {
+        out += code.slice(i, i + 2);
+        i += 2;
+      } else {
+        if ((inString.length === 1 && ch === inString) || (ch === "\n" && inString !== "`" && inString.length === 1)) {
+          inString = null;
+        }
+        out += ch;
+        i++;
+      }
+      continue;
+    }
+    const triple = quotes.triple ? ['"""', "'''"].find(q => code.startsWith(q, i)) : undefined;
+    if (triple) {
+      inString = triple;
+      out += triple;
+      i += 3;
+      continue;
+    }
+    if (quotes.chars.includes(ch)) {
+      inString = ch;
+      out += ch;
+      i++;
+      continue;
+    }
+    const atBoundary = i === 0 || /\s/.test(code[i - 1]);
+    const marker =
+      atBoundary &&
+      markers.find(m => code.startsWith(m, i) && !(m === "#" && code[i + 1] === "!"));
+    if (marker) {
+      const end = code.indexOf("\n", i);
+      i = end === -1 ? code.length : end;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+};
+
+/** Python docstrings: a triple-quoted string that opens a block or the file. */
+const stripDocstrings = code =>
+  code.replace(/^([ \t]*)("""|''')[\s\S]*?\2/gm, (match, indent, _q, offset) => {
+    const before = code.slice(0, offset).replace(/\s+$/, "");
+    return before === "" || before.endsWith(":") ? `${indent}""` : match;
+  });
+
 /**
  * A code block without what translators may translate: comments of its
- * language and Python docstrings. Indentation and every other character must
- * match the source; blocks in unknown languages must match exactly (except
- * blank lines and trailing spaces).
+ * language and Python docstrings. Indentation, strings and every other
+ * character must match the source; blocks in unknown languages must match
+ * exactly (except blank lines and trailing spaces).
  */
 export const codeSkeleton = (lang, value) => {
   let code = value.replace(/\r\n/g, "\n");
-  if (PYTHON.has(lang)) {
-    // Statement-level triple-quoted strings (docstrings), not assigned data.
-    code = code.replace(/^([ \t]*)("""|''')[\s\S]*?\2/gm, '$1""');
-  }
+  if (PYTHON.has(lang)) code = stripDocstrings(code);
   if (BLOCK_COMMENTS.has(lang)) code = code.replace(/\/\*[\s\S]*?\*\//g, "");
   if (MARKUP_COMMENTS.has(lang)) code = code.replace(/<!--[\s\S]*?-->/g, "");
   const markers = [
-    ...(HASH_COMMENTS.has(lang) ? ["#(?!!)"] : []),
+    ...(HASH_COMMENTS.has(lang) ? ["#"] : []),
     ...(SLASH_COMMENTS.has(lang) ? ["//"] : []),
     ...(DASH_COMMENTS.has(lang) ? ["--"] : []),
     ...(TEXT_BLOCKS.has(lang) ? ["# "] : []),
-  ].map(marker => new RegExp(`(^|\\s)${marker}.*$`));
-  return code
+  ];
+  return stripLineComments(code, markers, quotesFor(lang))
     .split("\n")
-    .map(line => markers.reduce((text, re) => text.replace(re, ""), line).trimEnd())
+    .map(line => line.trimEnd())
     .filter(line => line.trim() !== "")
     .join("\n");
 };
@@ -257,8 +369,19 @@ export const validateBody = (body, sourceBody, locale) => {
     });
   }
   const sourceInline = new Set(source.inline);
-  for (const code of new Set(translated.inline)) {
+  const translatedInline = new Set(translated.inline);
+  for (const code of translatedInline) {
     if (!sourceInline.has(code)) errors.add(`inline code not in the source: ${code.slice(0, 80)}`);
+  }
+  for (const code of sourceInline) {
+    if (!translatedInline.has(code)) errors.add(`inline code dropped from the source: ${code.slice(0, 80)}`);
+  }
+  // Code written as raw HTML (<pre>, <code>) must match exactly.
+  for (const code of missingFrom(translated.rawCode, source.rawCode)) {
+    errors.add(`HTML code not in the source: ${code.slice(0, 80)}`);
+  }
+  for (const code of missingFrom(source.rawCode, translated.rawCode)) {
+    errors.add(`HTML code dropped from the source: ${code.slice(0, 80)}`);
   }
 
   if (translated.headings.join() !== source.headings.join()) {
@@ -275,18 +398,17 @@ export const validateBody = (body, sourceBody, locale) => {
     }
   }
 
-  const sourceUrls = new Set(source.urls);
-  const keptUrls = new Set(translated.urls.map(url => stripLocale(url, locale)));
-  for (const url of new Set(translated.urls)) {
-    if (url.startsWith("#")) continue; // in-page anchors follow translated headings
-    if (!sourceUrls.has(stripLocale(url, locale))) {
-      errors.add(`link not in the source: ${url.slice(0, 120)}`);
-    }
+  // Every link and image keeps its element, attribute and number of uses;
+  // in-page anchors follow translated headings and are not compared.
+  const keyed = (facts, strip) =>
+    facts.urls
+      .filter(({ url }) => !url.startsWith("#"))
+      .map(({ where, url }) => `${where} ${strip ? stripLocale(url, locale) : url}`);
+  for (const item of missingFrom(keyed(translated, true), keyed(source, false))) {
+    errors.add(`link not in the source: ${item.slice(0, 140)}`);
   }
-  for (const url of sourceUrls) {
-    if (!url.startsWith("#") && !keptUrls.has(url)) {
-      errors.add(`link dropped from the source: ${url.slice(0, 120)}`);
-    }
+  for (const item of missingFrom(keyed(source, false), keyed(translated, true))) {
+    errors.add(`link dropped from the source: ${item.slice(0, 140)}`);
   }
 
   if (

@@ -829,3 +829,68 @@ test("text blocks still reject changed content outside comments", () => {
   const es = withBody(goodEs, "```text\ndata/\n├── scan.las          # nube de puntos\n```");
   assert.match(validateTranslation(mdItem, es, src, opts).join(), /code block/);
 });
+
+// ---------- Codex review 4: remaining important findings ----------
+
+test("raw HTML code samples must match the source", () => {
+  const bad = withBody(goodEs, "<pre><code>print(42)</code></pre>");
+  assert.ok(validateTranslation(mdItem, bad, sourceMd, opts).length > 0);
+  const src = srcWith("<pre><code>print(42)</code></pre>");
+  const same = withBody(goodEs, "<pre><code>print(42)</code></pre>");
+  const changed = withBody(goodEs, "<pre><code>print(43)</code></pre>");
+  assert.deepEqual(validateTranslation(mdItem, same, src, opts), []);
+  assert.ok(validateTranslation(mdItem, changed, src, opts).length > 0);
+});
+
+test("comment markers inside strings are code, not comments", () => {
+  const block = (lang, code) => `\`\`\`${lang}\n${code}\n\`\`\``;
+  const cases = [
+    ["python", 'x = "a # one"', 'x = "a # two"'],
+    ["js", 'const u = "http://a // one";', 'const u = "http://a // two";'],
+    ["bash", "echo 'a # one'", "echo 'a # two'"],
+    ["python", 'q = (\n    """SELECT 1"""\n)', 'q = (\n    """SELECT 2"""\n)'],
+  ];
+  for (const [lang, en, es] of cases) {
+    const src = srcWith(block(lang, en));
+    const bad = withBody(goodEs, block(lang, es));
+    assert.match(validateTranslation(mdItem, bad, src, opts).join(), /code block/, `${lang}: ${es}`);
+  }
+  // A real comment after a string may still be translated.
+  const src = srcWith(block("python", 'x = "a # b"  # the value'));
+  const ok = withBody(goodEs, block("python", 'x = "a # b"  # el valor'));
+  assert.doesNotMatch(validateTranslation(mdItem, ok, src, opts).join(), /code block/);
+  // Docstrings: the first statement of a def may be translated.
+  const doc = srcWith(block("python", 'def f():\n    """Return one."""\n    return 1'));
+  const docEs = withBody(goodEs, block("python", 'def f():\n    """Devuelve uno."""\n    return 1'));
+  assert.doesNotMatch(validateTranslation(mdItem, docEs, doc, opts).join(), /code block/);
+});
+
+test("an HTML image that disappears is rejected", () => {
+  const src = srcWith('<img src="/assets/dev.svg" alt="dev">');
+  const bad = withBody(goodEs, '<a href="/assets/dev.svg">dev</a>');
+  assert.ok(validateTranslation(mdItem, bad, src, opts).length > 0);
+});
+
+test("a repeated link that disappears is rejected", () => {
+  const src = srcWith("[a](https://x.example/) and [b](https://x.example/)");
+  const bad = withBody(goodEs, "[a](https://x.example/) y b");
+  assert.match(validateTranslation(mdItem, bad, src, opts).join(), /link/);
+});
+
+test("inline code that disappears is rejected", () => {
+  const src = srcWith("Run `npm ci` and then `npm test`.");
+  const bad = withBody(goodEs, "Ejecuta `npm ci` y luego las pruebas.");
+  assert.match(validateTranslation(mdItem, bad, src, opts).join(), /inline code/);
+});
+
+test("tag pagination links stay in English", () => {
+  const has = () => true;
+  assert.equal(localizeHref("/tags/fastapi/2/", "es", has, () => true), "/tags/fastapi/2/");
+  assert.equal(localizeHref("/tags/fastapi/", "es", has, () => true), "/es/tags/fastapi/");
+});
+
+test("englishPostId drops a trailing index like Astro", () => {
+  assert.equal(englishPostId("guides/index.md", {}), "guides");
+  assert.equal(englishPostId("index.md", {}), "index");
+  assert.equal(englishPostId("guides/Intro Post.md", {}), "guides/intro-post");
+});
