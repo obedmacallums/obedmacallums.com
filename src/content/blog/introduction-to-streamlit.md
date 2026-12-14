@@ -139,20 +139,20 @@ uploaded_file = st.file_uploader("Upload a CSV file", type="csv")
 if uploaded_file is not None:
     # Read data
     df = pd.read_csv(uploaded_file)
-    
+
     # Display basic info
     st.subheader("Dataset Overview")
     st.write(f"Shape: {df.shape}")
     st.write(df.head())
-    
+
     # Column selection for visualization
     st.subheader("Data Visualization")
     columns = df.select_dtypes(include=['float64', 'int64']).columns.tolist()
-    
+
     if len(columns) >= 2:
         x_axis = st.selectbox("Select X-axis", columns)
         y_axis = st.selectbox("Select Y-axis", columns)
-        
+
         # Create plot
         fig, ax = plt.subplots()
         ax.scatter(df[x_axis], df[y_axis])
@@ -226,7 +226,8 @@ def load_data(file_path):
 @st.cache_data
 def expensive_computation(data):
     """Cache expensive computations"""
-    # Some heavy computation
+    # Some heavy computation, e.g. summary statistics
+    processed_data = data.describe()
     return processed_data
 
 # Usage

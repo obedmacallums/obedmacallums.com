@@ -11,8 +11,7 @@ tags:
   - data-visualization
   - interactive
   - data-science
-description:
-    A comprehensive introduction to Plotly for Python, covering interactive data visualization, chart types, customization options, and best practices. Learn how to create stunning interactive visualizations with Plotly Express and Graph Objects.
+description: A comprehensive introduction to Plotly for Python, covering interactive data visualization, chart types, customization options, and best practices. Learn how to create stunning interactive visualizations with Plotly Express and Graph Objects.
 ---
 
 **Plotly** is a powerful open-source graphing library that makes interactive, publication-quality graphs online. Unlike static visualization libraries, Plotly creates interactive charts that users can zoom, pan, and hover over to explore data in detail. In this guide, we'll explore the fundamentals of Plotly and learn how to create beautiful, interactive visualizations in Python.
@@ -77,6 +76,9 @@ Plotly offers two main interfaces for creating visualizations:
 ```python
 import plotly.express as px
 
+# Built-in sample dataset (Iris)
+df = px.data.iris()
+
 # Simple scatter plot in one line
 fig = px.scatter(df, x='sepal_width', y='sepal_length', color='species')
 fig.show()
@@ -96,6 +98,7 @@ fig.show()
 ```
 
 **When to use which?**
+
 - **Plotly Express**: Quick visualizations, standard chart types, exploratory analysis
 - **Graph Objects**: Custom layouts, complex charts, maximum control
 
@@ -549,6 +552,13 @@ def create_scatter_plot(df, x_col, y_col, color_col=None):
     return fig
 
 # Use the function
+import pandas as pd
+
+df = pd.DataFrame({
+    'x_data': [1, 2, 3, 4, 5, 6],
+    'y_data': [2, 4, 3, 6, 5, 7],
+    'category': ['A', 'A', 'B', 'B', 'C', 'C'],
+})
 fig = create_scatter_plot(df, 'x_data', 'y_data', 'category')
 fig.show()
 ```
@@ -576,17 +586,29 @@ fig.show()
 ### Statistical Distributions
 
 ```python
-import plotly.figure_factory as ff
+import plotly.express as px
 import numpy as np
+import pandas as pd
 
-# Create distribution plot
+# Three groups of 200 samples with shifted means
 data = [np.random.randn(200) + i for i in range(3)]
 labels = ['Group A', 'Group B', 'Group C']
+df_dist = pd.DataFrame({
+    'value': np.concatenate(data),
+    'group': np.repeat(labels, 200),
+})
 
-fig = ff.create_distplot(data, labels, bin_size=0.5)
+# Overlaid density histograms with a rug plot of the raw values
+fig = px.histogram(
+    df_dist, x='value', color='group',
+    histnorm='probability density', barmode='overlay',
+    opacity=0.6, marginal='rug',
+)
 fig.update_layout(title='Distribution Comparison')
 fig.show()
 ```
+
+`plotly.figure_factory.create_distplot`, used in older tutorials, was removed in Plotly 6, so use Plotly Express for distribution plots.
 
 ### Correlation Heatmaps
 

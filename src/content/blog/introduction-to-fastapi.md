@@ -25,18 +25,23 @@ FastAPI is a modern web framework created by Sebastián Ramirez that combines th
 ## Key Features
 
 ### Automatic API Documentation
+
 FastAPI automatically generates interactive API documentation using OpenAPI (formerly Swagger) and provides both Swagger UI and ReDoc interfaces out of the box.
 
 ### Type Safety with Python Type Hints
+
 Built-in support for Python type hints provides automatic request validation, serialization, and documentation generation.
 
 ### High Performance
+
 One of the fastest Python frameworks available, comparable to NodeJS and Go, thanks to Starlette for the web parts and Pydantic for the data parts.
 
 ### Async Support
+
 Full support for asynchronous programming with async/await syntax for handling concurrent requests efficiently.
 
 ### Data Validation
+
 Automatic request and response validation using Pydantic models, reducing boilerplate code and ensuring data integrity.
 
 ## Why Choose FastAPI?
@@ -115,6 +120,8 @@ Your API will be available at `http://localhost:8000`, with automatic documentat
 
 FastAPI provides a powerful dependency injection system:
 
+<!-- code-check: skip -->
+
 ```python
 from fastapi import Depends, HTTPException
 
@@ -137,6 +144,8 @@ async def get_user(user_id: int, db = Depends(get_db)):
 ### Authentication and Security
 
 Built-in support for various authentication methods:
+
+<!-- code-check: skip -->
 
 ```python
 from fastapi import Depends, HTTPException, status
@@ -173,7 +182,7 @@ def send_notification(email: str, message: str):
 
 @app.post("/send-notification/")
 async def send_notification_endpoint(
-    email: str, 
+    email: str,
     background_tasks: BackgroundTasks
 ):
     background_tasks.add_task(send_notification, email, "Welcome!")
@@ -209,6 +218,7 @@ FastAPI consistently ranks among the top Python web frameworks for performance:
 ## Best Practices
 
 ### Project Structure
+
 ```
 my_fastapi_app/
 ├── app/
@@ -232,6 +242,7 @@ my_fastapi_app/
 ```
 
 ### Error Handling
+
 ```python
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
@@ -245,16 +256,18 @@ async def value_error_handler(request, exc):
 ```
 
 ### Environment Configuration
+
+Settings management lives in the separate `pydantic-settings` package since Pydantic v2 (`pip install pydantic-settings`):
+
 ```python
-from pydantic import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env")
+
     app_name: str = "Awesome API"
-    admin_email: str
+    admin_email: str  # required: set ADMIN_EMAIL in the environment or .env
     items_per_user: int = 50
-    
-    class Config:
-        env_file = ".env"
 
 settings = Settings()
 ```

@@ -11,8 +11,7 @@ tags:
   - pytest
   - tdd
   - quality-assurance
-description:
-  A comprehensive guide to testing Python applications with Pytest, covering fixtures, parametrization, mocking, async testing, and best practices for building robust test suites.
+description: A comprehensive guide to testing Python applications with Pytest, covering fixtures, parametrization, mocking, async testing, and best practices for building robust test suites.
 ---
 
 Testing is a fundamental part of professional software development, ensuring code reliability, catching bugs early, and providing confidence when refactoring. **Pytest** has become the de facto testing framework in the Python ecosystem, offering a simple yet powerful approach to writing tests. This comprehensive guide will take you from basic concepts to advanced testing techniques.
@@ -369,8 +368,10 @@ Markers allow you to categorize and selectively run tests:
 
 ```python
 # tests/test_advanced.py
-import pytest
+import sys
 import time
+
+import pytest
 
 @pytest.mark.skip(reason="Not implemented yet")
 def test_future_feature():
@@ -399,6 +400,12 @@ def test_strict_xfail():
 
 ```python
 # tests/test_performance.py
+import time
+
+import pytest
+
+from src.calculator import add
+
 @pytest.mark.slow
 def test_slow_operation():
     """Mark tests that take a long time."""
@@ -524,6 +531,16 @@ Install the plugin: `pip install pytest-mock`
 
 ```python
 # tests/test_user_mocker.py
+import pytest
+
+from src.user import UserService
+
+# Fixtures defined in another test module are not visible here; move
+# shared fixtures to tests/conftest.py, or define them in this file.
+@pytest.fixture
+def user_service():
+    return UserService("https://api.example.com")
+
 def test_get_user_with_mocker(user_service, mocker):
     """Test using pytest-mock's mocker fixture."""
     mock_get = mocker.patch('requests.get')
@@ -574,11 +591,14 @@ from src.async_ops import fetch_data, process_multiple_urls
 @pytest.mark.asyncio
 async def test_fetch_data(mocker):
     """Test async data fetching."""
-    mock_response = mocker.Mock()
+    # MagicMock supports `async with` (it configures __aenter__/__aexit__)
+    mock_response = mocker.MagicMock()
     mock_response.json = mocker.AsyncMock(return_value={"data": "test"})
+    mock_response.__aenter__.return_value = mock_response
 
-    mock_session = mocker.Mock()
-    mock_session.get.return_value.__aenter__.return_value = mock_response
+    mock_session = mocker.MagicMock()
+    mock_session.__aenter__.return_value = mock_session
+    mock_session.get.return_value = mock_response
 
     mocker.patch('aiohttp.ClientSession', return_value=mock_session)
 
@@ -607,9 +627,15 @@ async def test_process_multiple_urls(mocker):
 
 ### Async Fixtures
 
+<!-- code-check: skip -->
+
 ```python
 # tests/conftest.py
-@pytest.fixture
+import pytest_asyncio
+
+# Async fixtures need pytest_asyncio.fixture: a plain @pytest.fixture
+# on an async function is an error with current pytest-asyncio
+@pytest_asyncio.fixture
 async def async_database():
     """Async fixture for database connection."""
     # Setup
@@ -699,7 +725,7 @@ def create_item(item: Item):
     """Create a new item."""
     item_id = len(items_db) + 1
     items_db[item_id] = item
-    return {"id": item_id, **item.dict()}
+    return {"id": item_id, **item.model_dump()}
 
 @app.get("/items/{item_id}")
 def get_item(item_id: int):
@@ -926,6 +952,8 @@ def test_divide():
 
 ### 3. Follow the AAA Pattern
 
+<!-- code-check: skip -->
+
 ```python
 def test_user_creation():
     # Arrange: Set up test data
@@ -941,6 +969,8 @@ def test_user_creation():
 ```
 
 ### 4. Test One Thing at a Time
+
+<!-- code-check: skip -->
 
 ```python
 # Good: Separate tests for separate concerns
@@ -962,6 +992,8 @@ def test_user_creation():
 ```
 
 ### 5. Use Fixtures for Common Setup
+
+<!-- code-check: skip -->
 
 ```python
 # Good: Reusable fixture
@@ -986,6 +1018,8 @@ def test_protected_endpoint():
 ```
 
 ### 6. Mock External Dependencies
+
+<!-- code-check: skip -->
 
 ```python
 # Good: Isolated test
@@ -1052,6 +1086,8 @@ pytest -vv
 
 ### Using breakpoint()
 
+<!-- code-check: skip -->
+
 ```python
 def test_complex_logic():
     data = complex_calculation()
@@ -1077,27 +1113,27 @@ jobs:
         python-version: [3.8, 3.9, 3.10, 3.11]
 
     steps:
-    - uses: actions/checkout@v3
+      - uses: actions/checkout@v3
 
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v4
-      with:
-        python-version: ${{ matrix.python-version }}
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v4
+        with:
+          python-version: ${{ matrix.python-version }}
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install pytest pytest-cov
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-cov
 
-    - name: Run tests with coverage
-      run: |
-        pytest --cov=src --cov-report=xml
+      - name: Run tests with coverage
+        run: |
+          pytest --cov=src --cov-report=xml
 
-    - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v3
-      with:
-        file: ./coverage.xml
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v3
+        with:
+          file: ./coverage.xml
 ```
 
 ## Real-World Example: Testing a Complete Module

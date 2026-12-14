@@ -14,8 +14,7 @@ tags:
   - semantic-segmentation
   - lidar
   - 3d
-description:
-  A practical guide to semantic segmentation of 3D point clouds with PointNet++. Learn why point clouds are hard for neural networks, how PointNet++ builds a hierarchical feature representation with sampling and grouping, and how to implement the key building blocks in PyTorch, with a worked example on the S3DIS indoor dataset.
+description: A practical guide to semantic segmentation of 3D point clouds with PointNet++. Learn why point clouds are hard for neural networks, how PointNet++ builds a hierarchical feature representation with sampling and grouping, and how to implement the key building blocks in PyTorch, with a worked example on the S3DIS indoor dataset.
 ---
 
 Point clouds are everywhere in 3D computer vision, from LiDAR scans of cities to indoor reconstructions and robotic perception. But unlike images, point clouds are **unordered, irregular, and sparse**, which makes them a poor fit for standard convolutional networks. **PointNet++** is a landmark architecture that learns directly on raw points and remains a strong, intuitive baseline for **semantic segmentation**, the task of assigning a class label to every single point. In this guide we explore why point clouds are challenging, how PointNet++ solves the problem hierarchically, and how to implement its core building blocks in PyTorch.
@@ -277,15 +276,29 @@ S3DIS points typically carry `(x, y, z, r, g, b)`, so `features` holds the RGB p
 
 ```python
 import torch.optim as optim
+from torch.utils.data import DataLoader, TensorDataset
 
-model = PointNet2Seg(num_classes=13).cuda()
+device = "cuda" if torch.cuda.is_available() else "cpu"
+
+# Random stand-in data so the loop runs as written: replace it with your
+# S3DIS blocks of xyz (B, N, 3), features (B, N, 6) and labels (B, N)
+num_blocks, num_points = 16, 4096
+train_set = TensorDataset(
+    torch.rand(num_blocks, num_points, 3),
+    torch.rand(num_blocks, num_points, 6),
+    torch.randint(0, 13, (num_blocks, num_points)),
+)
+train_loader = DataLoader(train_set, batch_size=8, shuffle=True)
+num_epochs = 50
+
+model = PointNet2Seg(num_classes=13).to(device)
 optimizer = optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-4)
 criterion = nn.CrossEntropyLoss()
 
 for epoch in range(num_epochs):
     model.train()
     for xyz, feats, labels in train_loader:        # labels: (B, N)
-        xyz, feats, labels = xyz.cuda(), feats.cuda(), labels.cuda()
+        xyz, feats, labels = xyz.to(device), feats.to(device), labels.to(device)
 
         logits = model(xyz, feats)                  # (B, N, C)
         loss = criterion(logits.reshape(-1, 13), labels.reshape(-1))

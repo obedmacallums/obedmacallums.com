@@ -23,14 +23,17 @@ When building APIs with Python, two frameworks stand out as popular choices: **F
 ## Overview
 
 ### FastAPI
+
 FastAPI is a modern, high-performance web framework designed specifically for building APIs. Created by Sebastián Ramirez in 2018, it leverages Python type hints and is built on Starlette and Pydantic, making it incredibly fast and developer-friendly.
 
 ### Django + Django REST Framework
+
 Django is a mature, "batteries-included" web framework that has been around since 2005. When combined with Django REST Framework (DRF), it becomes a powerful tool for building robust APIs with extensive built-in features.
 
 ## Performance Comparison
 
 ### FastAPI Performance
+
 ```python
 # FastAPI example - High performance
 from fastapi import FastAPI
@@ -50,12 +53,14 @@ async def get_user(user_id: int):
 ```
 
 **Performance Characteristics:**
+
 - **Speed**: One of the fastest Python frameworks available
 - **Async Native**: Built-in async/await support
 - **Benchmarks**: Often 2-3x faster than Django in API-only scenarios
 - **Concurrency**: Excellent handling of concurrent requests
 
 ### Django Performance
+
 ```python
 # Django REST Framework example
 from rest_framework.decorators import api_view
@@ -75,6 +80,7 @@ def get_user(request, user_id):
 ```
 
 **Performance Characteristics:**
+
 - **Speed**: Good performance, optimized over years
 - **Async**: Limited async support (improving in recent versions)
 - **Benchmarks**: Solid but not as fast as FastAPI for pure API workloads
@@ -105,7 +111,7 @@ class UserCreate(BaseModel):
 @app.post("/users/", response_model=User)
 async def create_user(user: UserCreate):
     # Automatic validation through Pydantic
-    new_user = User(id=1, **user.dict())
+    new_user = User(id=1, **user.model_dump())
     return new_user
 
 @app.get("/users/", response_model=List[User])
@@ -116,6 +122,7 @@ async def list_users():
 ```
 
 **Advantages:**
+
 - **Type Safety**: Built-in type hints and validation
 - **Auto Documentation**: Automatic OpenAPI/Swagger docs
 - **Modern Python**: Leverages latest Python features
@@ -152,6 +159,7 @@ class UserViewSet(ModelViewSet):
 ```
 
 **Advantages:**
+
 - **Batteries Included**: Extensive built-in features
 - **ORM**: Powerful database abstraction layer
 - **Admin Interface**: Automatic admin panel
@@ -160,24 +168,28 @@ class UserViewSet(ModelViewSet):
 
 ## Feature Comparison
 
-| Feature | FastAPI | Django + DRF |
-|---------|---------|--------------|
-| **Documentation** | Auto-generated OpenAPI/Swagger | Manual or third-party tools |
-| **Data Validation** | Pydantic (automatic) | DRF Serializers (manual) |
-| **Authentication** | Manual or third-party | Built-in (sessions, tokens, JWT) |
-| **Database ORM** | No built-in ORM | Django ORM (excellent) |
-| **Admin Interface** | None | Built-in admin panel |
-| **File Uploads** | Manual handling | Built-in support |
-| **Permissions** | Custom implementation | Comprehensive built-in system |
-| **Caching** | Manual or third-party | Built-in cache framework |
-| **Testing** | Manual setup | Comprehensive test framework |
-| **Migrations** | No built-in support | Automatic database migrations |
+| Feature             | FastAPI                        | Django + DRF                     |
+| ------------------- | ------------------------------ | -------------------------------- |
+| **Documentation**   | Auto-generated OpenAPI/Swagger | Manual or third-party tools      |
+| **Data Validation** | Pydantic (automatic)           | DRF Serializers (manual)         |
+| **Authentication**  | Manual or third-party          | Built-in (sessions, tokens, JWT) |
+| **Database ORM**    | No built-in ORM                | Django ORM (excellent)           |
+| **Admin Interface** | None                           | Built-in admin panel             |
+| **File Uploads**    | Manual handling                | Built-in support                 |
+| **Permissions**     | Custom implementation          | Comprehensive built-in system    |
+| **Caching**         | Manual or third-party          | Built-in cache framework         |
+| **Testing**         | Manual setup                   | Comprehensive test framework     |
+| **Migrations**      | No built-in support            | Automatic database migrations    |
 
 ## Real-World Examples
 
 ### FastAPI: Microservice Architecture
 
+<!-- code-check: skip -->
+
 ```python
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 import databases
@@ -187,15 +199,14 @@ import sqlalchemy
 DATABASE_URL = "postgresql://user:password@localhost/dbname"
 database = databases.Database(DATABASE_URL)
 
-app = FastAPI()
-
-@app.on_event("startup")
-async def startup():
+# Lifespan handler: replaces the deprecated @app.on_event("startup"/"shutdown")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     await database.connect()
-
-@app.on_event("shutdown")
-async def shutdown():
+    yield
     await database.disconnect()
+
+app = FastAPI(lifespan=lifespan)
 
 # Lightweight service for user authentication
 @app.post("/auth/login")
@@ -243,6 +254,18 @@ class PostAdmin(admin.ModelAdmin):
     list_filter = ['created_at', 'tags']
     search_fields = ['title', 'content']
 
+# views.py
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import serializers
+from rest_framework.filters import SearchFilter
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.viewsets import ModelViewSet
+
+class PostSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Post
+        fields = ['id', 'author', 'title', 'content', 'created_at', 'tags']
+
 # Complex business logic with built-in features
 class PostViewSet(ModelViewSet):
     queryset = Post.objects.all()
@@ -256,6 +279,7 @@ class PostViewSet(ModelViewSet):
 ## When to Choose FastAPI
 
 ### Ideal Use Cases:
+
 - **API-First Applications**: Building microservices or API-only backends
 - **High Performance Requirements**: Applications needing maximum speed
 - **Modern Python Development**: Teams wanting to use latest Python features
@@ -263,6 +287,9 @@ class PostViewSet(ModelViewSet):
 - **Real-time Applications**: WebSocket and async-heavy applications
 
 ### Example Scenarios:
+
+<!-- code-check: skip -->
+
 ```python
 # IoT data collection service
 @app.post("/sensor-data")
@@ -274,13 +301,14 @@ async def collect_sensor_data(data: List[SensorReading]):
 # Machine learning model serving
 @app.post("/predict")
 async def predict(features: MLFeatures):
-    prediction = await model.predict_async(features.dict())
+    prediction = await model.predict_async(features.model_dump())
     return {"prediction": prediction, "confidence": 0.95}
 ```
 
 ## When to Choose Django
 
 ### Ideal Use Cases:
+
 - **Full-Stack Applications**: When you need both API and web interface
 - **Rapid Development**: Prototyping and MVP development
 - **Content Management**: Applications with admin requirements
@@ -288,6 +316,7 @@ async def predict(features: MLFeatures):
 - **Team Familiarity**: Teams already experienced with Django
 
 ### Example Scenarios:
+
 ```python
 # E-commerce platform
 class Product(models.Model):
@@ -315,6 +344,7 @@ class Article(models.Model):
 ## Migration Considerations
 
 ### From Django to FastAPI
+
 ```python
 # Gradual migration approach
 # Keep Django for admin and complex business logic
@@ -337,10 +367,12 @@ fastapi_app.mount("/admin", WSGIMiddleware(django_app))
 ```
 
 ### From FastAPI to Django
+
 ```python
 # When you need more built-in features
 # Gradual migration: Add Django ORM while keeping FastAPI routes
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 import django
 from django.apps import apps
@@ -369,6 +401,7 @@ async def get_user(user_id: int):
 ## Performance Benchmarks
 
 ### Simple API Endpoint Comparison
+
 ```bash
 # FastAPI (requests/second)
 GET /users/1: ~15,000 req/s
@@ -382,6 +415,9 @@ Django + ORM: ~4,000 req/s
 ```
 
 ### Async Operations
+
+<!-- code-check: skip -->
+
 ```python
 # FastAPI excels in async scenarios
 @app.get("/concurrent-operations")
@@ -403,22 +439,23 @@ async def async_view(request):
 
 ## Decision Matrix
 
-| Criteria | FastAPI | Django + DRF |
-|----------|---------|--------------|
-| **API Performance** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ |
-| **Development Speed** | ⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ |
-| **Learning Curve** | ⭐⭐⭐⭐ | ⭐⭐⭐ |
-| **Documentation** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐ |
-| **Built-in Features** | ⭐⭐ | ⭐⭐⭐⭐⭐ |
-| **Type Safety** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ |
-| **Community/Ecosystem** | ⭐⭐⭐⭐ | ⭐⭐⭐⭐⭐ |
-| **Async Support** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ |
-| **Admin Interface** | ⭐ | ⭐⭐⭐⭐⭐ |
-| **Testing Tools** | ⭐⭐⭐ | ⭐⭐⭐⭐⭐ |
+| Criteria                | FastAPI    | Django + DRF |
+| ----------------------- | ---------- | ------------ |
+| **API Performance**     | ⭐⭐⭐⭐⭐ | ⭐⭐⭐       |
+| **Development Speed**   | ⭐⭐⭐⭐   | ⭐⭐⭐⭐⭐   |
+| **Learning Curve**      | ⭐⭐⭐⭐   | ⭐⭐⭐       |
+| **Documentation**       | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐     |
+| **Built-in Features**   | ⭐⭐       | ⭐⭐⭐⭐⭐   |
+| **Type Safety**         | ⭐⭐⭐⭐⭐ | ⭐⭐⭐       |
+| **Community/Ecosystem** | ⭐⭐⭐⭐   | ⭐⭐⭐⭐⭐   |
+| **Async Support**       | ⭐⭐⭐⭐⭐ | ⭐⭐⭐       |
+| **Admin Interface**     | ⭐         | ⭐⭐⭐⭐⭐   |
+| **Testing Tools**       | ⭐⭐⭐     | ⭐⭐⭐⭐⭐   |
 
 ## Conclusion
 
 **Choose FastAPI when:**
+
 - Building API-only applications or microservices
 - Performance is a top priority
 - You want modern Python development with type hints
@@ -426,6 +463,7 @@ async def async_view(request):
 - You're building real-time or async-heavy applications
 
 **Choose Django + DRF when:**
+
 - Building full-stack applications with web interfaces
 - You need rapid development with many built-in features
 - Your application requires complex business logic and admin interfaces

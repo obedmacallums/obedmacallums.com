@@ -132,6 +132,7 @@ The following blog posts are currently published on the site (not in draft statu
 • Machine Learning with Scikit-learn: A Comprehensive Guide
 • Building APIs with FastAPI vs Django: A Comprehensive Comparison
 • CI/CD with GitHub Actions: Automated Testing and Deployment
+• Testing in Python with Pytest: A Complete Guide
 • Docker Compose: Orchestrating Multi-Container Applications
 • Point Cloud Registration with Open3D: A Complete Guide
 • Gaussian Splatting vs. Traditional Photogrammetry
@@ -143,6 +144,10 @@ The following blog posts are currently published on the site (not in draft statu
 • Serving ML Models in Production with FastAPI + ONNX
 • COPC: Cloud Optimized Point Clouds for Streaming LiDAR
 • Deploying a FastAPI Application to Kubernetes with GitHub Actions
+• Rendering 3D Gaussian Splats in Open3D 0.20
+• Agent Skills Meet MCP: Exposing Your Python Tools as Reusable Skills
+• Point Cloud Foundation Models: Fine-tuning Sonata and Utonia for Segmentation
+• Training Gaussian Splats from LiDAR with gsplat
 
 ## Internationalization (en / es / pt)
 
@@ -182,5 +187,12 @@ When creating new blog posts, always use the current date in ISO 8601 format for
 ### Post Creation Workflow
 
 **IMPORTANT**: When asked to create a new blog post, ALWAYS read the files `src/content/blog/adding-new-post.md` and `src/content/blog/las-format.md` first to understand the proper structure, frontmatter format, and content organization before creating any new post.
+
+### Code Examples Must Work
+
+Every code example in a post must run without errors when a reader copies it:
+- Verify the APIs you use against the library's source code (clone its repository), not only its README.
+- Define every name before it is used; python blocks are read as one script, in order.
+- Run `python3 scripts/check-post-code.py src/content/blog/<slug>.md` (needs `pip install pyflakes pyyaml`) and fix the post until it prints `OK`. Mark intentional fragments with `<!-- code-check: skip -->` on the line before the block, sparingly.
 
 After creating a new blog post, always ask if the "Current Published Posts" list in this CLAUDE.md file should be updated to include the new post title.
