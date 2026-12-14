@@ -189,11 +189,17 @@ jobs:
           merge-multiple: true
           path: .
 
-      - name: Prune orphaned translations
-        run: node scripts/i18n/stale.mjs --prune --max-posts 0 > /dev/null
-
       - name: Validate and stamp
         run: node scripts/i18n/stamp.mjs "$RUNNER_TEMP/work/work.json"
+
+      - name: Keep previous versions of rejected translations
+        run: |
+          # stamp.mjs deletes rejected files; a translation that was already
+          # published stays live (stale) instead of disappearing.
+          git ls-files --deleted -z -- src/content src/i18n/ui | xargs -0 -r git checkout --
+
+      - name: Prune orphaned translations
+        run: node scripts/i18n/stale.mjs --prune --max-posts 0 > /dev/null
 
       - name: Format
         run: |

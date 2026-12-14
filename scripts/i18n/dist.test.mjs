@@ -1,7 +1,7 @@
 // Integration tests over the built site. Run after `npm run build`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,6 +9,18 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DIST = join(ROOT, "dist");
 
 const read = path => readFileSync(join(DIST, path), "utf8");
+
+// An English post without a translation in `locale`, or undefined once every
+// post is translated (the workflow runs these tests after each backfill batch).
+const untranslatedPost = locale =>
+  readdirSync(join(DIST, "posts"), { withFileTypes: true })
+    .filter(e => e.isDirectory() && !/^\d+$/.test(e.name))
+    .map(e => e.name)
+    .find(
+      slug =>
+        existsSync(join(DIST, "posts", slug, "index.html")) &&
+        !existsSync(join(DIST, locale, "posts", slug, "index.html"))
+    );
 
 const baseline = readFileSync(
   join(ROOT, "scripts/i18n/fixtures/en-routes.txt"),
@@ -48,8 +60,10 @@ test("English pages declare lang and hreflang", () => {
   assert.match(html, /hreflang="pt" href="https:\/\/obedmacallums\.com\/pt\/"/);
 });
 
-test("untranslated English post does not announce translations", () => {
-  const html = read("posts/docker-basics/index.html");
+test("untranslated English post does not announce translations", t => {
+  const slug = untranslatedPost("es");
+  if (!slug) return t.skip("every post is translated");
+  const html = read(`posts/${slug}/index.html`);
   // A page with no translation declares no alternates at all.
   assert.doesNotMatch(html, /<link rel="alternate" hreflang=/);
   assert.match(html, /href="\/es\/"[^>]*>\s*ES\s*</);
@@ -168,7 +182,8 @@ test("translated post TOC is collapsed", () => {
 test("only translated posts appear in es listings", () => {
   const html = read("es/posts/index.html");
   assert.ok(html.includes(`/es/posts/${SEEDED}/`));
-  assert.ok(!html.includes("/es/posts/docker-basics/"));
+  const slug = untranslatedPost("es");
+  if (slug) assert.ok(!html.includes(`/es/posts/${slug}/`), slug);
 });
 
 test("translated about page is indexable", () => {
