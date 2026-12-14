@@ -14,6 +14,9 @@ name: Translate and deploy to GitHub Pages
 # - Runs only for refs/heads/main (also when started by hand).
 # - Detection pins one commit of main (detect.outputs.sha); the translators
 #   read that commit and stamping skips any source that changed since.
+# - Untrusted output is validated, built and tested in a read-only job; only
+#   a patch of translation files reaches the job that can push, and it is
+#   dropped if main moved in the meantime.
 # - Translators write only into .i18n-out/; only the targets listed in the
 #   work file are collected, validated and copied into a fresh checkout of
 #   main. Anything else they write is dropped.
@@ -175,24 +178,31 @@ jobs:
           path: ${{ runner.temp }}/out
           if-no-files-found: ignore
 
-  commit:
-    name: Validate and commit translations
+  validate:
+    name: Validate translations
     needs: [detect, translate]
     if: >-
       !cancelled() && needs.detect.result == 'success' &&
       (needs.detect.outputs.has_work == 'true' || needs.detect.outputs.has_orphans == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Handles untrusted translator output: read-only token, no credentials
+    # left in the checkout. Its result leaves the job only as a patch.
     permissions:
-      contents: write
+      contents: read
     outputs:
-      sha: ${{ steps.push.outputs.sha }}
+      base: ${{ steps.base.outputs.sha }}
+      has_changes: ${{ steps.patch.outputs.has_changes }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Record base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -234,49 +244,104 @@ jobs:
           fi
           git status --short
 
+      # English link problems are reported by CI on pull requests; they must
+      # not hold back translations.
       - name: Build and test
         run: |
           npm run build
           npm run test:i18n
-          npm run test:dist
+          node --test --test-skip-pattern="^English pages only link" scripts/i18n/dist.test.mjs
+
+      - name: Export changes as a patch
+        id: patch
+        run: |
+          git add -A src/content src/i18n/ui
+          if git diff --cached --quiet; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No translation changes"
+          else
+            git diff --cached --binary --no-renames > "$RUNNER_TEMP/translations.patch"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            git diff --cached --stat
+          fi
+
+      - name: Upload patch
+        if: steps.patch.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: translations-patch
+          path: ${{ runner.temp }}/translations.patch
+
+  publish:
+    name: Commit translations to main
+    needs: [validate]
+    if: >-
+      !cancelled() && needs.validate.result == 'success' &&
+      needs.validate.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Runs no project code: it only applies the validated patch and pushes.
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.push.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download patch
+        uses: actions/download-artifact@v4
+        with:
+          name: translations-patch
+          path: ${{ runner.temp }}/patch
 
       - name: Commit and push
         id: push
+        env:
+          BASE: ${{ needs.validate.outputs.base }}
         run: |
-          if git diff --cached --quiet; then
-            echo "No translation changes to commit"
+          # If main moved since validation, drop this batch instead of merging
+          # untested: the push that moved main starts a run that redoes it.
+          if [ "$(git rev-parse HEAD)" != "$BASE" ]; then
+            echo "::warning title=Translations postponed::main moved during validation; the next run will redo them."
             exit 0
           fi
-          locales=$(jq -r '[.pending[].locale] | unique | join(", ")' "$RUNNER_TEMP/work/work.json")
+          patch="$RUNNER_TEMP/patch/translations.patch"
+          # The patch may only touch generated translation files (never English).
+          files=$(git apply --numstat "$patch" | cut -f3-)
+          if [ -z "$files" ]; then
+            echo "::error title=Unreadable translation patch::$patch"
+            exit 1
+          fi
+          unexpected=$(printf '%s\n' "$files" |
+            grep -vE '^src/content/(blog|pages)/[a-z]{2}/.+\.md$|^src/i18n/ui/[a-z]{2}\.json$' || true)
+          english=$(printf '%s\n' "$files" |
+            grep -E '^src/content/(blog|pages)/en/|^src/i18n/ui/en\.json$' || true)
+          if [ -n "$unexpected$english" ]; then
+            echo "::error title=Unexpected paths in translation patch::$unexpected $english"
+            exit 1
+          fi
+          git apply --index "$patch"
+          locales=$(git diff --cached --name-only | sed -nE 's#^src/(content/(blog|pages)/|i18n/ui/)([a-z]{2}).*#\3#p' | sort -u | paste -sd, -)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit \
             -m "i18n: update translations (${locales:-prune})" \
             -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
-          # If main moved while we worked, rebase and test again before pushing,
-          # so what lands on main is always a tested tree.
-          for attempt in 1 2 3; do
-            git fetch origin main
-            if ! git merge-base --is-ancestor origin/main HEAD; then
-              git rebase origin/main || { git rebase --abort; exit 1; }
-              npm run build
-              npm run test:dist
-            fi
-            git push origin HEAD:main && break
-            if [ "$attempt" = 3 ]; then exit 1; fi
-            sleep 5
-          done
+          git push origin HEAD:main
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build site
-    needs: [detect, commit]
+    needs: [detect, validate, publish]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - name: Warn when translations were not published
-        if: needs.commit.result == 'failure' || needs.detect.result == 'failure'
-        run: echo "::warning title=Translations not published::Deploying without new translations; see the detect/translate/commit jobs."
+        if: needs.detect.result == 'failure' || needs.validate.result == 'failure' || needs.publish.result == 'failure'
+        run: echo "::warning title=Translations not published::Deploying without new translations; see the detect/translate/validate/publish jobs."
 
       # Latest main, not the event's commit: runs are serialized, so this
       # always includes every translation a previous run pushed.
