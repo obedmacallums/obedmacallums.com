@@ -12,6 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import matter from "gray-matter";
 import { slug as githubSlug } from "github-slugger";
+import { validateBody } from "./markdown.mjs";
 
 export const BLOG_DIR = "src/content/blog";
 export const PAGES_DIR = "src/content/pages";
@@ -64,13 +65,6 @@ export const targetPath = (kind, id, locale) => {
 
 const readText = path => readFileSync(path, "utf8");
 
-const listMarkdown = dir =>
-  existsSync(dir)
-    ? readdirSync(dir, { withFileTypes: true })
-        .filter(entry => entry.isFile() && entry.name.endsWith(".md"))
-        .map(entry => entry.name)
-    : [];
-
 /** Markdown files under dir and its subfolders, as paths relative to dir. */
 const listMarkdownDeep = (dir, prefix = "") =>
   existsSync(dir)
@@ -84,8 +78,11 @@ const listMarkdownDeep = (dir, prefix = "") =>
       })
     : [];
 
-const markdownSources = (root, dir, kind) =>
-  listMarkdown(join(root, dir)).map(name => {
+/** English Markdown under dir, subfolders included, minus the locale folders. */
+const markdownSources = (root, dir, kind, localeDirs) =>
+  listMarkdownDeep(join(root, dir))
+    .filter(name => !localeDirs.includes(name.split("/")[0]))
+    .map(name => {
     const text = readText(join(root, dir, name));
     const { data } = parseFrontmatter(text);
     return {
@@ -98,8 +95,16 @@ const markdownSources = (root, dir, kind) =>
     };
   });
 
+/** Codes of the translated locales (src/i18n/locales.json), or []. */
+const translatedLocales = root => {
+  const path = join(root, "src/i18n/locales.json");
+  if (!existsSync(path)) return [];
+  const { defaultLocale, locales } = JSON.parse(readText(path));
+  return Object.keys(locales).filter(code => code !== defaultLocale);
+};
+
 /** Every English source that has translations: UI dictionary, pages, posts. */
-export const listSources = root => {
+export const listSources = (root, localeDirs = translatedLocales(root)) => {
   const sources = [];
   const uiPath = `${UI_DIR}/en.json`;
   if (existsSync(join(root, uiPath))) {
@@ -114,8 +119,8 @@ export const listSources = root => {
   }
   return [
     ...sources,
-    ...markdownSources(root, PAGES_DIR, "page"),
-    ...markdownSources(root, BLOG_DIR, "post"),
+    ...markdownSources(root, PAGES_DIR, "page", localeDirs),
+    ...markdownSources(root, BLOG_DIR, "post", localeDirs),
   ];
 };
 
@@ -140,7 +145,8 @@ const KIND_ORDER = { ui: 0, page: 1, post: 2 };
  * Orphans: locale markdown files whose source is gone or a draft.
  */
 export const findWork = ({ root, locales, maxPosts }) => {
-  const sources = listSources(root)
+  const localeDirs = [...new Set([...translatedLocales(root), ...locales])];
+  const sources = listSources(root, localeDirs)
     .filter(source => !source.draft)
     .sort(
       (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.date - a.date
@@ -191,137 +197,12 @@ const TOC_SOURCE = /^##\s+table of contents\s*$/im;
 const normalize = value =>
   JSON.stringify(value instanceof Date ? value.toISOString() : value ?? null);
 
-const fences = text =>
-  [...text.replace(/\r\n/g, "\n").matchAll(/^\s*```(\S*)/gm)].map(m => m[1]);
-
 const placeholders = text =>
   [...String(text).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(",");
 
 const parseMarkdown = text => {
   const parsed = parseFrontmatter(text);
   return { data: parsed.data, body: parsed.content };
-};
-
-/** Markdown prose without fenced code blocks and inline code spans. */
-const prose = body =>
-  body
-    .replace(/\r\n/g, "\n")
-    .replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "")
-    .replace(/(`+)[^`]*?\1/g, "");
-
-const AUTOLINK = /<([a-z][a-z0-9+.-]*:[^>\s]*)>/gi;
-const TAG = /<\/?([a-z][\w-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>/gi;
-const ATTR = /([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g;
-const URL_ATTRS = new Set(["href", "src", "srcset", "action", "formaction", "poster", "data", "cite"]);
-
-const unquote = value => (value ?? "").replace(/^["']|["']$/g, "");
-const trimUrl = url => url.replace(/[.,;:!?'"*_~]+$/, "");
-
-/** HTML tags (name + attribute names) and every URL a Markdown body links to. */
-const references = body => {
-  let text = prose(body);
-  const urls = [];
-  text = text.replace(AUTOLINK, (_, url) => {
-    urls.push(url);
-    return " ";
-  });
-  const tags = [];
-  for (const [, name, attrs] of text.matchAll(TAG)) {
-    const names = [];
-    for (const [, attr, value] of attrs.matchAll(ATTR)) {
-      names.push(attr.toLowerCase());
-      if (URL_ATTRS.has(attr.toLowerCase())) urls.push(unquote(value));
-    }
-    tags.push(`${name.toLowerCase()}[${names.sort().join(",")}]`);
-  }
-  for (const [, url] of text.matchAll(/\]\(\s*<?([^)\s>]+)/g)) urls.push(url);
-  for (const [, url] of text.matchAll(/^[ \t]*\[[^\]]+\]:\s*<?([^\s>]+)/gm)) {
-    urls.push(url);
-  }
-  for (const [url] of text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>()[\]]+/gi)) {
-    urls.push(trimUrl(url));
-  }
-  return { tags, urls: urls.map(url => url.trim()).filter(Boolean) };
-};
-
-const CODE_BLOCK = /^[ \t]*(```|~~~)[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm;
-
-/**
- * Code of a fenced block without what translators may translate: comments and
- * Python docstrings. Everything else must be byte-for-byte the source's.
- */
-const codeSkeleton = code =>
-  code
-    .replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""')
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .split("\n")
-    .map(line => line.replace(/(^|\s)(#|\/\/|--)(?!!).*$/, "").trim())
-    .filter(Boolean)
-    .join("\n");
-
-const codeBlocks = body =>
-  [...body.replace(/\r\n/g, "\n").matchAll(CODE_BLOCK)].map(m => codeSkeleton(m[2]));
-
-const headingLevels = body =>
-  [...prose(body).matchAll(/^(#{1,6})\s/gm)].map(m => m[1].length).join(",");
-
-const images = body =>
-  [...prose(body).matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)].map(m => m[1]).sort().join(" ");
-
-const MIN_LENGTH_RATIO = 0.6;
-
-/** Missing or changed content: code, headings, images, links, length. */
-const validateStructure = (body, sourceBody, locale) => {
-  const errors = [];
-  const source = codeBlocks(sourceBody);
-  const translated = codeBlocks(body);
-  if (source.length === translated.length) {
-    source.forEach((code, i) => {
-      if (translated[i] !== code) {
-        errors.push(`code block ${i + 1} differs from the source (only comments may change)`);
-      }
-    });
-  }
-  if (headingLevels(body) !== headingLevels(sourceBody)) {
-    errors.push("headings differ from the source (count or levels)");
-  }
-  if (images(body) !== images(sourceBody)) errors.push("images differ from the source");
-  const kept = new Set(references(body).urls.map(u => trimUrl(stripLocale(u, locale))));
-  for (const url of new Set(references(sourceBody).urls.map(trimUrl))) {
-    if (!url.startsWith("#") && !kept.has(url)) {
-      errors.push(`link dropped from the source: ${url.slice(0, 120)}`);
-    }
-  }
-  const sourceLength = prose(sourceBody).trim().length;
-  if (sourceLength > 300 && prose(body).trim().length < sourceLength * MIN_LENGTH_RATIO) {
-    errors.push("translation is too short compared with the source");
-  }
-  return errors;
-};
-
-/** A translated internal link may carry the locale prefix of its translation. */
-const stripLocale = (url, locale) =>
-  locale && (url === `/${locale}` || url.startsWith(`/${locale}/`))
-    ? url.slice(locale.length + 1) || "/"
-    : url;
-
-const validateReferences = (body, sourceBody, locale) => {
-  const source = references(sourceBody);
-  const translated = references(body);
-  const errors = [];
-  const sourceTags = new Set(source.tags);
-  for (const tag of new Set(translated.tags)) {
-    if (!sourceTags.has(tag)) errors.push(`HTML not in the source: <${tag}>`);
-  }
-  const sourceUrls = new Set(source.urls.map(trimUrl));
-  for (const url of new Set(translated.urls)) {
-    if (url.startsWith("#")) continue; // in-page anchors follow translated headings
-    if (!sourceUrls.has(trimUrl(stripLocale(url, locale)))) {
-      errors.push(`link not in the source: ${url.slice(0, 120)}`);
-    }
-  }
-  return errors;
 };
 
 const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) => {
@@ -356,10 +237,6 @@ const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) =
   }
   if (translated.body.trim() === "") errors.push("body is empty");
 
-  const expected = fences(source.body).join("|");
-  if (fences(translated.body).join("|") !== expected) {
-    errors.push("code blocks differ from the source (count or languages)");
-  }
   if (tocHeading && TOC_SOURCE.test(source.body)) {
     const heading = new RegExp(
       `^##\\s+${tocHeading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`,
@@ -369,8 +246,7 @@ const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) =
       errors.push(`table of contents heading must be "## ${tocHeading}"`);
     }
   }
-  errors.push(...validateReferences(translated.body, source.body, locale));
-  errors.push(...validateStructure(translated.body, source.body, locale));
+  errors.push(...validateBody(translated.body, source.body, locale));
   return errors;
 };
 
@@ -417,7 +293,8 @@ export const validateTranslation = (item, content, sourceContent, options) =>
       });
 
 const STAMP_KEYS = ["translationOf", "sourceHash", "translatedAt"];
-const STAMP_LINE = new RegExp(`^\\s*["']?(${STAMP_KEYS.join("|")})["']?\\s*:`);
+// Top-level keys only: indented lines belong to multiline values.
+const STAMP_LINE = new RegExp(`^["']?(${STAMP_KEYS.join("|")})["']?\\s*:`);
 
 /** Writes translationOf/sourceHash/translatedAt at the end of the frontmatter. */
 export const stampMarkdown = (content, meta) => {
@@ -439,6 +316,29 @@ export const stampJson = (content, meta) => {
   out._sourceHash = meta.sourceHash;
   out._translatedAt = meta.translatedAt;
   return `${JSON.stringify(out, null, 2)}\n`;
+};
+
+/** The stamped file must parse, carry exactly these stamps and nothing else changed. */
+const assertStampedIntact = (item, before, after, meta) => {
+  const strip = (data, keys) =>
+    Object.fromEntries(Object.entries(data).filter(([k]) => !keys.includes(k)));
+  if (item.kind === "ui") {
+    const out = JSON.parse(after);
+    const ok =
+      out._sourceHash === meta.sourceHash &&
+      out._translatedAt === meta.translatedAt &&
+      normalize(strip(out, ["_sourceHash", "_translatedAt"])) ===
+        normalize(strip(JSON.parse(before), ["_sourceHash", "_translatedAt"]));
+    if (!ok) throw new Error("stamping changed the dictionary");
+    return;
+  }
+  const out = parseFrontmatter(after);
+  const original = parseFrontmatter(before);
+  const ok =
+    STAMP_KEYS.every(key => out.data[key] === meta[key]) &&
+    normalize(strip(out.data, STAMP_KEYS)) === normalize(strip(original.data, STAMP_KEYS)) &&
+    out.content === original.content;
+  if (!ok) throw new Error("stamping changed the translation");
 };
 
 /**
@@ -492,13 +392,7 @@ export const applyTranslations = ({
       const meta = { translationOf: item.id, sourceHash: item.hash, translatedAt };
       const out =
         item.kind === "ui" ? stampJson(content, meta) : stampMarkdown(content, meta);
-      // The stamped file must still parse and carry exactly these stamps.
-      const stamped =
-        item.kind === "ui" ? JSON.parse(out) : parseFrontmatter(out).data;
-      const hash = item.kind === "ui" ? stamped._sourceHash : stamped.sourceHash;
-      if (hash !== item.hash || (item.kind !== "ui" && stamped.translationOf !== item.id)) {
-        throw new Error("stamped frontmatter is not valid");
-      }
+      assertStampedIntact(item, content, out, meta);
       mkdirSync(dirname(join(root, target)), { recursive: true });
       writeFileSync(join(root, target), out);
       result.stamped.push(target);

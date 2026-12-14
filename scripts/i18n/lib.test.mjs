@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import matter from "gray-matter";
-import { localizeHref } from "../../src/i18n/links.mjs";
+import { localizeHref, rehypeLocalizeLinks } from "../../src/i18n/links.mjs";
 import {
   applyTranslations,
   englishPostId,
@@ -644,7 +644,8 @@ test("localizeHref handles nested post ids", () => {
   const has = slug => slug === "guides/intro";
   assert.equal(localizeHref("/posts/guides/intro/", "es", has), "/es/posts/guides/intro/");
   assert.equal(localizeHref("/posts/guides/other/", "es", has), "/posts/guides/other/");
-  assert.equal(localizeHref("/posts/2/", "es", has), "/es/posts/2/");
+  // Pagination differs per locale: stay on the English listing.
+  assert.equal(localizeHref("/posts/2/", "es", has), "/posts/2/");
 });
 
 test("single-quoted docstrings may be translated too", () => {
@@ -653,4 +654,138 @@ test("single-quoted docstrings may be translated too", () => {
   assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
   const bad = es.replace('return "pong"', 'return "pang"');
   assert.ok(validateTranslation(mdItem, bad, src, opts).length > 0);
+});
+
+// ---------- third review ----------
+
+test("HTML hidden between unbalanced backticks is rejected", () => {
+  const bad = withBody(goodEs, "Texto `` abierto.\n\n<mark>x</mark>\n\nCierre `` aquí.");
+  assert.match(validateTranslation(mdItem, bad, sourceMd, opts).join(), /HTML/);
+});
+
+test("HTML the browser parses but a naive regex misses is rejected", () => {
+  // Not a tag for CommonMark: rendered as escaped text, so it is harmless.
+  const text = withBody(goodEs, "<script/src=//evil.example/x.js>");
+  assert.doesNotMatch(validateTranslation(mdItem, text, sourceMd, opts).join(), /HTML/);
+  for (const html of [
+    "<script src=//evil.example/x.js></script>",
+    "<details open ontoggle=alert(1)>",
+    "<img src=x onerror=alert(1)>",
+    '<a href="javascript:alert(1)">x</a>',
+    "<svg><a xlink:href=javascript:alert(1)>x</a></svg>",
+  ]) {
+    const bad = withBody(goodEs, html);
+    assert.ok(validateTranslation(mdItem, bad, sourceMd, opts).length > 0, html);
+  }
+});
+
+const codeSource = lang => code =>
+  srcWith(["```" + lang, code, "```"].join("\n")).replace(
+    /```bash\n# build the image\ndocker build \.\n```\n/,
+    ""
+  );
+
+test("code checks keep shell options, indentation and data strings", () => {
+  const cases = [
+    ["bash", "uvicorn app:app --reload  # dev only", "uvicorn app:app  # solo desarrollo"],
+    ["python", "def f():\n    return 1", "def f():\n  return 1"],
+    ["python", 'SQL = """\nSELECT 1\n"""', 'SQL = """\nSELECT 2\n"""'],
+    ["yaml", "image: app:1.0 # pinned", "image: app:2.0 # fijada"],
+  ];
+  for (const [lang, en, es] of cases) {
+    const src = codeSource(lang)(en);
+    const ok = goodEs
+      .replace(/```bash\n# construir la imagen\ndocker build \.\n```\n/, "")
+      .replace("Introducción.", `Introducción.\n\n\`\`\`${lang}\n${en}\n\`\`\``);
+    const bad = ok.replace(en, es);
+    assert.deepEqual(validateTranslation(mdItem, ok, src, opts), [], `${lang} unchanged`);
+    assert.ok(validateTranslation(mdItem, bad, src, opts).length > 0, `${lang}: ${es}`);
+  }
+});
+
+test("a code block fenced with tildes still counts", () => {
+  const src = srcWith("~~~python\nprint(1)\n~~~");
+  assert.ok(validateTranslation(mdItem, goodEs, src, opts).length > 0);
+});
+
+test("English sources in subfolders are found and their translations kept", () => {
+  write("src/content/blog/guides/intro.md", post({ title: "Intro", date: "2026-05-01T00:00:00Z" }));
+  write("src/content/blog/es/guides/intro.md", translation("guides/intro.md"));
+  const work = findWork({ root, locales: ["es"], maxPosts: 10 });
+  assert.ok(ids(work).includes("es:post:guides/intro"));
+  assert.ok(!work.orphans.includes("src/content/blog/es/guides/intro.md"));
+});
+
+test("stamping never changes a multiline title", () => {
+  const multi = goodEs.replace(
+    'title: "Docker: conceptos básicos"',
+    "title: >-\n  Docker: conceptos básicos\n  translatedAt: parte del título"
+  );
+  assert.deepEqual(validateTranslation(mdItem, multi, sourceMd, opts), []);
+  const out = stampMarkdown(multi, meta);
+  assert.equal(
+    matter(out).data.title,
+    "Docker: conceptos básicos translatedAt: parte del título"
+  );
+  assert.equal(matter(out).data.translatedAt, meta.translatedAt);
+});
+
+test("rendering a translation drops active content as a last line of defense", () => {
+  const el = (tagName, properties = {}, children = []) => ({ type: "element", tagName, properties, children });
+  const tree = {
+    type: "root",
+    children: [
+      el("p", {}, [el("a", { href: "javascript:alert(1)" }, [{ type: "text", value: "x" }])]),
+      el("script", { src: "//evil.example/x.js" }),
+      el("iframe", { src: "https://evil.example/" }),
+      el("img", { src: "/a.png", alt: "a", onError: "alert(1)" }),
+      { type: "raw", value: "<script>alert(1)</script>" },
+    ],
+  };
+  const run = file =>
+    rehypeLocalizeLinks({ root, locales: ["es"], isPublished: () => true })()(structuredClone(tree), file);
+  const translated = rehypeLocalizeLinks({ root, locales: ["es"], isPublished: () => true })()(
+    structuredClone(tree),
+    { path: "/repo/src/content/blog/es/post.md" }
+  );
+  const tags = [];
+  const walk = n => { if (n.type === "element") tags.push(n.tagName); if (n.type === "raw") tags.push("#raw"); (n.children ?? []).forEach(walk); };
+  walk(translated);
+  assert.deepEqual(tags, ["p", "a", "img"]);
+  assert.equal(translated.children[0].children[0].properties.href, "#");
+  assert.ok(!("onError" in translated.children[1].properties));
+  // English files are left alone.
+  const english = structuredClone(tree);
+  run({ path: "/repo/src/content/blog/post.md" });
+  rehypeLocalizeLinks({ root, locales: ["es"], isPublished: () => true })()(english, { path: "/repo/src/content/blog/post.md" });
+  assert.equal(english.children.length, 5);
+});
+
+test("localizeHref sends tag links to English when the locale lacks the tag", () => {
+  const has = () => true;
+  const hasTag = tag => tag === "docker";
+  assert.equal(localizeHref("/tags/docker/", "es", has, hasTag), "/es/tags/docker/");
+  assert.equal(localizeHref("/tags/kubernetes/", "es", has, hasTag), "/tags/kubernetes/");
+  assert.equal(localizeHref("/tags/", "es", has, hasTag), "/es/tags/");
+});
+
+test("links to translations of unpublished posts stay in English", () => {
+  write("src/content/blog/es/scheduled.md", "x");
+  write("src/content/blog/es/live.md", "x");
+  const tree = {
+    type: "root",
+    children: ["/posts/scheduled/", "/posts/live/"].map(href => ({
+      type: "element",
+      tagName: "a",
+      properties: { href },
+      children: [],
+    })),
+  };
+  const out = rehypeLocalizeLinks({ root, locales: ["es"], isPublished: slug => slug === "live" })()(tree, {
+    path: `${root}/src/content/blog/es/post.md`,
+  });
+  assert.deepEqual(
+    out.children.map(a => a.properties.href),
+    ["/posts/scheduled/", "/es/posts/live/"]
+  );
 });
