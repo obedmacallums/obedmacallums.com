@@ -30,6 +30,8 @@
   "pagination.label": "Paginación",
   "pagination.prev": "Anterior",
   "pagination.next": "Siguiente",
+  "pagination.prevLabel": "Página anterior",
+  "pagination.nextLabel": "Página siguiente",
   "breadcrumb.postsPage": "Artículos (página {page})",
   "breadcrumb.page": "(página {page})",
   "post.goBack": "Volver",
@@ -55,6 +57,6 @@
   "notFound.message": "Página no encontrada",
   "notFound.goHome": "Volver al inicio",
   "og.by": "por",
-  "_sourceHash": "82e4d0d20de048d585e7b62cfe8e6e487ce981f72635fa743cb6b46a1d30050e",
-  "_translatedAt": "2026-12-14T18:34:10.316Z"
+  "_sourceHash": "ffe40e5f3b250b2a89b3dcd4c1ee07002a41513d0c59855353baba0852367efa",
+  "_translatedAt": "2026-12-15T01:51:35.768Z"
 }
