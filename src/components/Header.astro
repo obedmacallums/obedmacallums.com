@@ -44,33 +44,37 @@ const href = (path: string) => localizePath(locale, path);
       </LinkButton>
 
       <nav id="nav-menu">
-        <button
-          class="hamburger-menu focus-outline"
-          aria-label={t("nav.openMenu")}
-          data-open-label={t("nav.openMenu")}
-          data-close-label={t("nav.closeMenu")}
-          aria-expanded="false"
-          aria-controls="menu-items"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            class="menu-icon"
+        <div class="mobile-bar">
+          <!-- Small screens: languages stay in the bar, outside the menu. -->
+          <LanguageSwitcher locale={locale} alternates={alternates} />
+          <button
+            class="hamburger-menu focus-outline"
+            aria-label={t("nav.openMenu")}
+            data-open-label={t("nav.openMenu")}
+            data-close-label={t("nav.closeMenu")}
+            aria-expanded="false"
+            aria-controls="menu-items"
           >
-            <line x1="7" y1="12" x2="21" y2="12" class="line"></line>
-            <line x1="3" y1="6" x2="21" y2="6" class="line"></line>
-            <line x1="12" y1="18" x2="21" y2="18" class="line"></line>
-            <line x1="18" y1="6" x2="6" y2="18" class="close"></line>
-            <line x1="6" y1="6" x2="18" y2="18" class="close"></line>
-          </svg>
-        </button>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="menu-icon"
+            >
+              <line x1="7" y1="12" x2="21" y2="12" class="line"></line>
+              <line x1="3" y1="6" x2="21" y2="6" class="line"></line>
+              <line x1="12" y1="18" x2="21" y2="18" class="line"></line>
+              <line x1="18" y1="6" x2="6" y2="18" class="close"></line>
+              <line x1="6" y1="6" x2="18" y2="18" class="close"></line>
+            </svg>
+          </button>
+        </div>
         <ul id="menu-items" class="display-none sm:flex">
           <li>
             <a
@@ -96,7 +100,7 @@ const href = (path: string) => localizePath(locale, path);
               {t("nav.about")}
             </a>
           </li>
-          <li>
+          <li class="language-item">
             <LanguageSwitcher locale={locale} alternates={alternates} />
           </li>
           {
@@ -193,8 +197,11 @@ const href = (path: string) => localizePath(locale, path);
   .logo {
     @apply absolute py-1 text-xl font-semibold sm:static sm:text-2xl;
   }
+  .mobile-bar {
+    @apply flex items-center gap-3 self-end sm:hidden;
+  }
   .hamburger-menu {
-    @apply self-end p-2 sm:hidden;
+    @apply p-2;
   }
   .hamburger-menu svg {
     @apply h-6 w-6 scale-125 fill-skin-base;
@@ -211,6 +218,9 @@ const href = (path: string) => localizePath(locale, path);
   }
   nav ul li a {
     @apply w-full px-4 py-3 text-center font-medium hover:text-skin-accent sm:my-0 sm:px-2 sm:py-1;
+  }
+  nav ul li.language-item {
+    @apply hidden sm:flex;
   }
   nav ul li:nth-last-child(2) a {
     @apply w-auto;
