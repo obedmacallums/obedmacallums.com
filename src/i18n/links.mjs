@@ -5,7 +5,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import rehypeRaw from "rehype-raw";
-import { parseFrontmatter, targetPath } from "../../scripts/i18n/lib.mjs";
+import {
+  parseFrontmatter,
+  sha256,
+  targetPath,
+} from "../../scripts/i18n/lib.mjs";
 import { headingIds } from "../../scripts/i18n/markdown.mjs";
 
 const LOCALIZED_ROUTES = /^\/(posts|tags|archives|search|about)(\/|$)/;
@@ -129,24 +133,44 @@ export const rehypeLocalizeLinks = ({
   localeTags = {},
   englishSource = () => undefined,
 }) => {
+  // One record per file, refreshed when its size or mtime changes.
   const cache = new Map();
-  const headingsOf = path => {
-    if (!path || !existsSync(path)) return [];
-    const key = `${path}:${statSync(path).mtimeMs}`;
-    if (!cache.has(key)) {
-      cache.set(
-        key,
-        headingIds(parseFrontmatter(readFileSync(path, "utf8")).content)
-      );
+  const readMarkdown = path => {
+    try {
+      const stat = path ? statSync(path) : null;
+      if (!stat?.isFile()) return null;
+      const cached = cache.get(path);
+      if (cached?.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+        return cached.value;
+      }
+      const text = readFileSync(path, "utf8");
+      const { data, content } = parseFrontmatter(text);
+      const value = { data, hash: sha256(text), headings: headingIds(content) };
+      cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+      return value;
+    } catch {
+      return null; // unreadable or malformed: links keep their anchors
     }
-    return cache.get(key);
   };
-  /** English heading id → translated heading id, for one page. */
+  /**
+   * English heading id → translated heading id, for one page. Only for a
+   * translation made from the current English source: its headings were
+   * validated against exactly these.
+   */
   const fragmentMap = (kind, id, locale) => {
-    const english = headingsOf(englishSource(kind, id));
-    const translated = headingsOf(join(root, targetPath(kind, id, locale)));
-    if (english.length !== translated.length) return new Map();
-    return new Map(english.map((anchor, i) => [anchor, translated[i]]));
+    const english = readMarkdown(englishSource(kind, id));
+    const translated = readMarkdown(join(root, targetPath(kind, id, locale)));
+    if (
+      !english ||
+      !translated ||
+      translated.data.sourceHash !== english.hash ||
+      english.headings.length !== translated.headings.length
+    ) {
+      return new Map();
+    }
+    return new Map(
+      english.headings.map((anchor, i) => [anchor, translated.headings[i]])
+    );
   };
   const localizeFragment = (href, map) => {
     const hash = href.indexOf("#");
@@ -171,7 +195,8 @@ export const rehypeLocalizeLinks = ({
     if (!match || !locales.includes(match[2])) return;
     const locale = match[2];
     const kind = match[1] === "blog" ? "post" : "page";
-    const id = file?.data?.astro?.frontmatter?.translationOf ?? match[3];
+    // Stamped translations name their English page; without it, no mapping.
+    const id = file?.data?.astro?.frontmatter?.translationOf;
     // Raw HTML (also what remark plugins such as remark-collapse emit) is
     // parsed into elements first, as the browser would, then sanitized.
     tree = rehypeRaw()(tree, file) ?? tree;
@@ -180,17 +205,26 @@ export const rehypeLocalizeLinks = ({
       isPublished(slug) &&
       existsSync(join(root, "src/content/blog", locale, `${slug}.md`));
     const localizeFragmentHref = href => {
+      if (!href.includes("#")) return href;
       if (href.startsWith("#")) {
-        return localizeFragment(href, fragmentMap(kind, id, locale));
+        return typeof id === "string"
+          ? localizeFragment(href, fragmentMap(kind, id, locale))
+          : href;
       }
       const target = href.match(
-        new RegExp(`^/${locale}/(?:posts/([^/?#]+)|(about))/?(?:[?#]|$)`)
+        new RegExp(`^/${locale}/(?:posts/([^?#]+?)|(about))/?(?:[?#]|$)`)
       );
-      if (!target || !href.includes("#")) return href;
-      const [targetKind, targetId] = target[1]
-        ? ["post", decodeURIComponent(target[1])]
-        : ["page", target[2]];
-      return localizeFragment(href, fragmentMap(targetKind, targetId, locale));
+      if (!target) return href;
+      let targetId = target[2];
+      try {
+        targetId ??= decodeURIComponent(target[1]);
+      } catch {
+        return href;
+      }
+      return localizeFragment(
+        href,
+        fragmentMap(target[1] ? "post" : "page", targetId, locale)
+      );
     };
     const tags = localeTags[locale];
     const hasTag = tag => !tags || tags.has(tag);

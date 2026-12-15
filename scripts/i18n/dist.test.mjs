@@ -423,7 +423,7 @@ const siteLinks = (file, html) => {
     if (/^(mailto:|tel:|javascript:)/i.test(href) || href === "") continue;
     const url = new URL(href, page);
     if (url.origin !== "https://obedmacallums.com") continue;
-    links.push({ href, path: url.pathname, hash: decodeURIComponent(url.hash.slice(1)) });
+    links.push({ href, path: url.pathname, hash: url.hash.slice(1) });
   }
   return links;
 };
@@ -461,23 +461,44 @@ const brokenSiteLinks = (files, wanted) => {
     for (const { href, path, hash } of siteLinks(file, read(file))) {
       if (!wanted(path)) continue;
       const target = servedFile(path);
-      if (!target) problems.push(`${file}: ${href} (missing page)`);
-      else if (hash && !/\.html$/.test(target)) continue;
-      else if (hash && !hasAnchor(read(target), hash)) problems.push(`${file}: ${href} (missing #${hash})`);
+      if (!target) {
+        problems.push(`${file}: ${href} (missing page)`);
+        continue;
+      }
+      if (!hash || !target.endsWith(".html")) continue;
+      let anchor;
+      try {
+        anchor = decodeURIComponent(hash);
+      } catch {
+        problems.push(`${file}: ${href} (malformed #${hash})`);
+        continue;
+      }
+      if (!hasAnchor(read(target), anchor)) problems.push(`${file}: ${href} (missing #${anchor})`);
     }
   }
   return problems;
 };
 
-// Translated pages are checked on links into their locales; links to English
-// pages carry the English source's own URL and anchor, which the English test
-// owns (and the translation workflow skips, so they never hold back translations).
+const translatedHtml = () => allHtml().filter(f => LOCALES.some(l => f.startsWith(`${l}/`)));
+const englishHtml = () => allHtml().filter(f => !LOCALES.some(l => f.startsWith(`${l}/`)));
+
+// Links into a locale come from translations, the language switcher or
+// hreflang: translation problems, checked in the translation workflow too.
 test("translated pages only link to anchors that exist, including relative and #fragment links", () => {
-  const files = allHtml().filter(f => LOCALES.some(l => f.startsWith(`${l}/`)));
-  assert.deepEqual(brokenSiteLinks(files, isLocalePath), []);
+  assert.deepEqual(brokenSiteLinks(translatedHtml(), isLocalePath), []);
 });
 
+test("links from English pages into translations resolve", () => {
+  assert.deepEqual(brokenSiteLinks(englishHtml(), isLocalePath), []);
+});
+
+// Links to English pages carry the English source's own URL and anchor:
+// English problems, which the translation workflow skips ("^English pages
+// only link") so they never hold back translations; CI still checks them.
 test("English pages only link to anchors that exist, including relative and #fragment links", () => {
-  const files = allHtml().filter(f => !LOCALES.some(l => f.startsWith(`${l}/`)));
-  assert.deepEqual(brokenSiteLinks(files, path => !isLocalePath(path)), []);
+  assert.deepEqual(brokenSiteLinks(englishHtml(), path => !isLocalePath(path)), []);
+});
+
+test("English pages only link to anchors that exist, as linked from translated pages", () => {
+  assert.deepEqual(brokenSiteLinks(translatedHtml(), path => !isLocalePath(path)), []);
 });

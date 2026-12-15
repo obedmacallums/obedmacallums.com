@@ -927,10 +927,12 @@ test("headingIds slugs headings like Astro", () => {
 });
 
 test("fragment links in translations point to the translated heading", () => {
-  write("src/content/blog/guide.md", "---\ntitle: Guide\n---\n\n## Setup\n\n## Empty values\n");
-  write("src/content/blog/es/guide.md", '---\ntitle: Guía\ntranslationOf: "guide"\n---\n\n## Configuración\n\n## Valores vacíos\n');
-  write("src/content/blog/other.md", "---\ntitle: Other\n---\n\n## Notes\n");
-  write("src/content/blog/es/other.md", '---\ntitle: Otro\ntranslationOf: "other"\n---\n\n## Notas\n');
+  const guide = "---\ntitle: Guide\n---\n\n## Setup\n\n## Empty values\n";
+  const other = "---\ntitle: Other\n---\n\n## Notes\n";
+  write("src/content/blog/guide.md", guide);
+  write("src/content/blog/es/guide.md", `---\ntitle: Guía\ntranslationOf: "guide"\nsourceHash: "${sha256(guide)}"\n---\n\n## Configuración\n\n## Valores vacíos\n`);
+  write("src/content/blog/other.md", other);
+  write("src/content/blog/es/other.md", `---\ntitle: Otro\ntranslationOf: "other"\nsourceHash: "${sha256(other)}"\n---\n\n## Notas\n`);
   const link = href => ({ type: "element", tagName: "a", properties: { href }, children: [] });
   const tree = {
     type: "root",
@@ -949,4 +951,80 @@ test("fragment links in translations point to the translated heading", () => {
     out.children.map(a => a.properties.href),
     ["#valores-vacíos", "#unknown", "/es/posts/other/#notas", "/es/posts/guide/#configuración"]
   );
+});
+
+const pyBlock = code => `\`\`\`python\n${code}\n\`\`\``;
+const pyCheck = (srcCode, esCode) =>
+  validateTranslation(mdItem, withBody(goodEs, pyBlock(esCode)), srcWith(pyBlock(srcCode)), opts).join();
+
+test("a triple-quoted dict value is code, not a docstring", () => {
+  const code = v => `data = {\n    "key":\n    """${v}""",\n}`;
+  assert.match(pyCheck(code("safe"), code("changed")), /code block/);
+});
+
+test("a triple-quoted string after a block opener that is not def or class is code", () => {
+  const code = v => `if True:\n    """${v}"""\n    run()`;
+  assert.match(pyCheck(code("safe"), code("changed")), /code block/);
+});
+
+test("triple quotes inside a comment do not hide the next docstring", () => {
+  const code = (c, d) => `# Example: """\n# ${c}\ndef f():\n    """${d}"""\n    return 1`;
+  assert.doesNotMatch(pyCheck(code("note", "Return one."), code("nota", "Devuelve uno.")), /code block/);
+});
+
+test("prefixed docstrings may be translated, prefixed strings may not change", () => {
+  const doc = d => `def f():\n    r"""${d}"""\n    return 1`;
+  assert.doesNotMatch(pyCheck(doc("Raw doc."), doc("Doc crudo.")), /code block/);
+  const fstr = v => `def f(x):\n    return f"""${v} {x}"""`;
+  assert.match(pyCheck(fstr("value"), fstr("valor")), /code block/);
+});
+
+test("class and async def docstrings may be translated; multi-line headers too", () => {
+  const code = (a, b) =>
+    `class A:\n    """${a}"""\n\n    async def run(\n        self, x: dict = {"k": 1},\n    ) -> None:\n        """${b}"""\n        await go(x)`;
+  assert.doesNotMatch(pyCheck(code("A thing.", "Run it."), code("Una cosa.", "Ejecútalo.")), /code block/);
+});
+
+test("headingIds applies smartypants like Astro", () => {
+  assert.deepEqual(headingIds('## Uno -- dos\n\n## "Quoted" words...'), ["uno--dos", "quoted-words"]);
+});
+
+const fragmentSetup = ({ hash } = {}) => {
+  const en = "---\ntitle: Guide\n---\n\n## Setup\n\n## Empty values\n";
+  write("src/content/blog/guides/setup.md", en);
+  write(
+    "src/content/blog/es/guides/setup.md",
+    `---\ntitle: Guía\ntranslationOf: "guides/setup"\nsourceHash: "${hash ?? sha256(en)}"\n---\n\n## Configuración\n\n## Valores vacíos\n`
+  );
+  return rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (kind === "post" && id === "guides/setup" ? join(root, "src/content/blog/guides/setup.md") : undefined),
+  })();
+};
+const fragmentRun = (plugin, hrefs, frontmatter = { translationOf: "guides/setup" }) =>
+  plugin(
+    { type: "root", children: hrefs.map(href => ({ type: "element", tagName: "a", properties: { href }, children: [] })) },
+    { path: join(root, "src/content/blog/es/guides/setup.md"), data: { astro: { frontmatter } } }
+  ).children.map(a => a.properties.href);
+
+test("fragment links map nested slugs", () => {
+  assert.deepEqual(fragmentRun(fragmentSetup(), ["#empty-values", "/posts/guides/setup/#setup"]), [
+    "#valores-vacíos",
+    "/es/posts/guides/setup/#configuración",
+  ]);
+});
+
+test("fragment links of a stale translation are not mapped", () => {
+  assert.deepEqual(fragmentRun(fragmentSetup({ hash: "0".repeat(64) }), ["#empty-values"]), ["#empty-values"]);
+});
+
+test("fragment links are not mapped without translationOf", () => {
+  assert.deepEqual(fragmentRun(fragmentSetup(), ["#empty-values"], {}), ["#empty-values"]);
+});
+
+test("unreadable fragment targets keep the link", () => {
+  const plugin = fragmentSetup();
+  mkdirSync(join(root, "src/content/pages/es/about.md"), { recursive: true });
+  assert.deepEqual(fragmentRun(plugin, ["/about/#intro", "#100%"]), ["/es/about/#intro", "#100%"]);
 });

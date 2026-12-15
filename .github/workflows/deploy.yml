@@ -165,9 +165,11 @@ jobs:
         if: always()
         run: |
           [ -s "$RUNNER_TEMP/claude.jsonl" ] || exit 0
-          jq -c '
+          # -R + fromjson?: each line on its own, a malformed one is skipped.
+          jq -cR 'fromjson? |
             if .type == "result" then
-              {type, subtype, is_error, num_turns, total_cost_usd, permission_denials,
+              {type, subtype, is_error, num_turns, total_cost_usd,
+               permission_denials: [.permission_denials[]? | .tool_name],
                result: (.result // "" | tostring | .[0:2000])}
             elif .type == "assistant" then
               (.message.content // [])[] | select(type == "object" and .type == "tool_use")

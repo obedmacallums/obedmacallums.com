@@ -8,8 +8,14 @@ import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 import rehypeRaw from "rehype-raw";
 import GithubSlugger from "github-slugger";
+import remarkSmartypants from "remark-smartypants";
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
+// What Astro's own Markdown stage does before user plugins (gfm, smartypants).
+const astroMarkdown = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkSmartypants);
 const toHtml = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeRaw);
@@ -64,13 +70,14 @@ const missingFrom = (a, b) => {
 
 /**
  * The ids Astro gives the headings of a Markdown body, in order: an explicit
- * id is kept, otherwise github-slugger over the heading text (as Astro's
- * rehypeHeadingIds does).
+ * id is kept, otherwise github-slugger over the heading text after
+ * smartypants (as Astro's rehypeHeadingIds does).
  */
 export const headingIds = body => {
   const slugger = new GithubSlugger();
   const ids = [];
-  walk(toHtml.runSync(markdown.parse(body)), node => {
+  const mdast = astroMarkdown.runSync(astroMarkdown.parse(body));
+  walk(toHtml.runSync(mdast), node => {
     if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) return;
     const explicit = node.properties?.id;
     if (typeof explicit === "string") {
@@ -285,24 +292,113 @@ const stripLineComments = (code, markers, quotes) => {
   return out;
 };
 
+// ---------- Python ----------
+
+const STRING_PREFIX = /^(?:[rRuUfFbBtT]|[rR][bBfFtT]|[bBfFtT][rR])$/;
+
 /**
- * Python docstrings: a triple-quoted string that starts its own line and
- * opens a block or the file. Triple-quoted strings are matched in order
- * from anywhere, so the closing quotes of one (e.g. a SQL string ending in
- * `""")`) are never mistaken for the opening of the next.
+ * Python tokens that matter for comments and docstrings: strings (with their
+ * prefix), comments, logical-line ends (newlines outside brackets, not after
+ * a backslash) and every other significant token, with their offsets.
  */
-const stripDocstrings = code =>
-  code.replace(/("""|''')[\s\S]*?\1/g, (match, _q, offset) => {
-    const lineStart = code.lastIndexOf("\n", offset - 1) + 1;
-    const indent = code.slice(lineStart, offset);
-    if (!/^[ \t]*$/.test(indent)) return match;
-    // Comment-only lines are not statements: a docstring may follow them.
-    const before = code
-      .slice(0, lineStart)
-      .replace(/^[ \t]*#.*$/gm, "")
-      .replace(/\s+$/, "");
-    return before === "" || before.endsWith(":") ? '""' : match;
+const pythonTokens = code => {
+  const tokens = [];
+  let depth = 0;
+  let i = 0;
+  const push = (type, start, end) =>
+    tokens.push({ type, start, end, text: code.slice(start, end) });
+  const readString = (start, quoteAt) => {
+    const triple = ['"""', "'''"].find(q => code.startsWith(q, quoteAt));
+    const quote = triple ?? code[quoteAt];
+    let j = quoteAt + quote.length;
+    while (j < code.length) {
+      if (code[j] === "\\") j += 2;
+      else if (code.startsWith(quote, j)) {
+        j += quote.length;
+        break;
+      } else if (!triple && code[j] === "\n") break;
+      else j++;
+    }
+    const end = Math.min(j, code.length);
+    push("string", start, end);
+    return end;
+  };
+  while (i < code.length) {
+    const ch = code[i];
+    if (ch === "#") {
+      const end = code.indexOf("\n", i);
+      push("comment", i, end === -1 ? code.length : end);
+      i = end === -1 ? code.length : end;
+    } else if (ch === "\\" && code[i + 1] === "\n") {
+      i += 2;
+    } else if (ch === "\n") {
+      if (depth === 0) push("newline", i, i + 1);
+      i++;
+    } else if (/\s/.test(ch)) {
+      i++;
+    } else if (ch === '"' || ch === "'") {
+      i = readString(i, i);
+    } else if (/[A-Za-z_\u0080-￿]/.test(ch)) {
+      const name = code.slice(i).match(/^[\w\u0080-￿]+/)[0];
+      const after = i + name.length;
+      if (
+        STRING_PREFIX.test(name) &&
+        (code[after] === '"' || code[after] === "'")
+      ) {
+        i = readString(i, after);
+      } else {
+        push("name", i, after);
+        i = after;
+      }
+    } else {
+      if ("([{".includes(ch)) depth++;
+      else if (")]}".includes(ch)) depth = Math.max(0, depth - 1);
+      push("op", i, i + 1);
+      i++;
+    }
+  }
+  return tokens;
+};
+
+/** A `def`, `async def` or `class` header: the line that opens its body. */
+const isDefinitionHeader = line => {
+  const first = line[0]?.text === "async" ? line[1]?.text : line[0]?.text;
+  return (first === "def" || first === "class") && line.at(-1)?.text === ":";
+};
+
+/**
+ * Python code without comments and with docstrings replaced by `""`. A
+ * docstring is a string literal that is a whole logical line and either the
+ * first statement of the module or the first one after a `def`/`class`
+ * header; any other string (dict values, assignments, f-strings...) is code.
+ */
+const stripPython = code => {
+  const tokens = pythonTokens(code);
+  const lines = [[]];
+  for (const token of tokens) {
+    if (token.type === "comment") continue;
+    if (token.type === "newline") {
+      if (lines.at(-1).length) lines.push([]);
+    } else lines.at(-1).push(token);
+  }
+  const statements = lines.filter(line => line.length);
+  const docstrings = new Set();
+  statements.forEach((line, n) => {
+    if (!line.every(t => t.type === "string")) return;
+    if (line.some(t => /^[^"']*[fFtT]/.test(t.text))) return;
+    if (n === 0 || isDefinitionHeader(statements[n - 1])) {
+      for (const t of line) docstrings.add(t);
+    }
   });
+  let out = "";
+  let at = 0;
+  for (const token of tokens) {
+    if (token.type !== "comment" && !docstrings.has(token)) continue;
+    out += code.slice(at, token.start) + (token.type === "comment" ? "" : '""');
+    at = token.end;
+  }
+  return out + code.slice(at);
+};
 
 /**
  * A code block without what translators may translate: comments of its
@@ -312,7 +408,13 @@ const stripDocstrings = code =>
  */
 export const codeSkeleton = (lang, value) => {
   let code = value.replace(/\r\n/g, "\n");
-  if (PYTHON.has(lang)) code = stripDocstrings(code);
+  const lines = text =>
+    text
+      .split("\n")
+      .map(line => line.trimEnd())
+      .filter(line => line.trim() !== "")
+      .join("\n");
+  if (PYTHON.has(lang)) return lines(stripPython(code));
   if (BLOCK_COMMENTS.has(lang)) code = code.replace(/\/\*[\s\S]*?\*\//g, "");
   if (MARKUP_COMMENTS.has(lang)) code = code.replace(/<!--[\s\S]*?-->/g, "");
   const markers = [
@@ -321,11 +423,7 @@ export const codeSkeleton = (lang, value) => {
     ...(DASH_COMMENTS.has(lang) ? ["--"] : []),
     ...(TEXT_BLOCKS.has(lang) ? ["# "] : []),
   ];
-  return stripLineComments(code, markers, quotesFor(lang))
-    .split("\n")
-    .map(line => line.trimEnd())
-    .filter(line => line.trim() !== "")
-    .join("\n");
+  return lines(stripLineComments(code, markers, quotesFor(lang)));
 };
 
 // ---------- validation ----------
