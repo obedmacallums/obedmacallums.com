@@ -147,7 +147,7 @@ export const rehypeLocalizeLinks = ({
 }) => {
   // One record per file, refreshed when its size or mtime changes.
   const cache = new Map();
-  const readMarkdown = path => {
+  const readMarkdown = (path, translated) => {
     try {
       const stat = path ? statSync(path) : null;
       if (!stat?.isFile()) return null;
@@ -157,7 +157,9 @@ export const rehypeLocalizeLinks = ({
       }
       const text = readFileSync(path, "utf8");
       const { data, content } = parseFrontmatter(text);
-      const value = { data, hash: sha256(text), headings: headingIds(content) };
+      // Ids as rendered: translations get ids for raw HTML headings too.
+      const headings = headingIds(content, { rawHtml: translated });
+      const value = { data, hash: sha256(text), headings };
       cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
       return value;
     } catch {
@@ -170,8 +172,11 @@ export const rehypeLocalizeLinks = ({
    * validated against exactly these.
    */
   const fragmentMap = (kind, id, locale) => {
-    const english = readMarkdown(englishSource(kind, id));
-    const translated = readMarkdown(join(root, targetPath(kind, id, locale)));
+    const english = readMarkdown(englishSource(kind, id), false);
+    const translated = readMarkdown(
+      join(root, targetPath(kind, id, locale)),
+      true
+    );
     if (
       !english ||
       !translated ||
@@ -184,22 +189,17 @@ export const rehypeLocalizeLinks = ({
       english.headings.map((anchor, i) => [anchor, translated.headings[i]])
     );
   };
-  /** The English URL of a post or page (where unverifiable anchors go). */
-  const englishUrl = (kind, id) =>
-    kind === "post" ? `/posts/${id}/` : `/${id}/`;
   /**
-   * `href` (a link to the translated page `kind`/`id`, with a fragment)
+   * `href` (a link with a fragment to the translated page `kind`/`id`)
    * pointed at the translated heading; when the translation cannot be
-   * matched to its English source, at the English page instead, whose
-   * anchors are the ones the link was written for.
+   * matched to its English source, at `englishHref`, the English page whose
+   * anchors the link was written for (kept as is when there is none).
    */
-  const localizeFragment = (href, kind, id, locale) => {
+  const localizeFragment = (href, kind, id, locale, englishHref) => {
     const hash = href.indexOf("#");
     const anchor = safeDecode(href.slice(hash + 1));
     const map = fragmentMap(kind, id, locale);
-    if (!map || anchor === null) {
-      return `${englishUrl(kind, id)}${href.slice(hash)}`;
-    }
+    if (!map || anchor === null) return englishHref ?? href;
     const translated = map.get(anchor);
     return translated ? `${href.slice(0, hash)}#${translated}` : href;
   };
@@ -230,24 +230,41 @@ export const rehypeLocalizeLinks = ({
         return false;
       }
     };
+    // English URL of this page, for its own unverifiable #anchors.
+    const ownEnglish =
+      typeof id !== "string"
+        ? null
+        : kind === "post"
+          ? `/posts/${encodeURI(id)}/`
+          : id === "about"
+            ? "/about/"
+            : null;
     const localizeFragmentHref = href => {
       if (!href.includes("#")) return href;
       if (href.startsWith("#")) {
         return typeof id === "string"
-          ? localizeFragment(href, kind, id, locale)
+          ? localizeFragment(
+              href,
+              kind,
+              id,
+              locale,
+              ownEnglish && `${ownEnglish}${href}`
+            )
           : href;
       }
       const target = href.match(
-        new RegExp(`^/${locale}/(?:posts/([^?#]+?)|(about))/?(?:[?#]|$)`)
+        new RegExp(`^/${locale}(/(?:posts/([^?#]+?)|(about))/?)([?#].*)$`)
       );
       if (!target) return href;
-      const targetId = target[2] ?? safeDecode(target[1]);
+      const targetId = target[3] ?? safeDecode(target[2]);
       if (targetId === null) return href;
+      // The English page: the same path without the locale, query and hash.
       return localizeFragment(
         href,
-        target[1] ? "post" : "page",
+        target[2] ? "post" : "page",
         targetId,
-        locale
+        locale,
+        `${target[1]}${target[4]}`
       );
     };
     const tags = localeTags[locale];

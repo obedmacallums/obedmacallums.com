@@ -74,14 +74,15 @@ const missingFrom = (a, b) => {
 /**
  * The ids Astro gives the headings of a Markdown body, in order: an explicit
  * id is kept, otherwise github-slugger over the heading text after
- * smartypants (as Astro's rehypeHeadingIds does).
+ * smartypants (as Astro's rehypeHeadingIds does). Headings written as raw
+ * HTML get an id only with `rawHtml`: in translations, whose raw HTML the
+ * rehypeLocalizeLinks plugin parses before Astro assigns ids.
  */
-export const headingIds = body => {
+export const headingIds = (body, { rawHtml = false } = {}) => {
   const slugger = new GithubSlugger();
   const ids = [];
   const mdast = astroMarkdown.runSync(astroMarkdown.parse(body));
-  // Without rehype-raw, as in Astro: headings written as raw HTML get no id.
-  walk(markdownHast.runSync(mdast), node => {
+  walk((rawHtml ? toHtml : markdownHast).runSync(mdast), node => {
     if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) return;
     const explicit = node.properties?.id;
     if (typeof explicit === "string") {
@@ -240,18 +241,31 @@ const quotesFor = lang => {
   return []; // ini, text, console...: no string tracking
 };
 
+const SHELL = new Set(["bash", "sh", "shell", "zsh", "console", "shellsession"]);
+
+/** Whether a line comment marker at `i` starts a comment (not `a#b`, `https://`). */
+const startsComment = (code, i, marker) => {
+  if (marker === "#" && code[i + 1] === "!") return false; // shebang
+  const previous = i === 0 ? "\n" : code[i - 1];
+  if (marker === "//") return !/[\w:/\\]/.test(previous);
+  if (marker === "--") return true;
+  return /\s/.test(previous); // "#", "# "
+};
+
 /**
  * Removes the comments of a language outside its string literals: line
- * comments that start with one of `markers` (at line start or after
- * whitespace) and `blocks` ([open, close] pairs). Only what a comment took
- * goes: the comment, the spaces before it on its line, and its line when
- * nothing else is left there. Everything else, blank lines and spaces inside
- * strings included, stays exactly as it is.
+ * comments that start with one of `markers` and `blocks` ([open, close]
+ * pairs). Only what a comment took goes: the comment, the spaces before it
+ * on its line, and its line when nothing else is left there; a block
+ * comment that spans lines leaves one line break. Everything else (blank
+ * lines and spaces inside strings, YAML block scalars, shell heredocs) stays
+ * exactly as it is.
  */
-const stripComments = (code, { markers, blocks, quotes, yaml }) => {
+const stripComments = (code, { markers, blocks, quotes, yaml, shell }) => {
   let out = "";
   let inString = null; // the closing delimiter while inside a string
   let lostComment = false; // the current line had a comment removed
+  let literal = null; // {indent} of a YAML block scalar, {end, tabs} of a heredoc
   let i = 0;
   const lineStart = () => out.lastIndexOf("\n") + 1;
   const removeComment = () => {
@@ -259,12 +273,39 @@ const stripComments = (code, { markers, blocks, quotes, yaml }) => {
     lostComment = true;
   };
   const newline = () => {
-    if (lostComment && out.slice(lineStart()).trim() === "") {
-      out = out.slice(0, lineStart());
-    } else out += "\n";
+    const line = out.slice(lineStart());
+    if (!inString && yaml && /(?:^|[:?-])\s*[|>][1-9+-]{0,2}\s*$/.test(line)) {
+      literal = { indent: line.match(/^ */)[0].length };
+    }
+    const heredoc = !inString && shell && line.match(/<<(-?)\s*(['"]?)([A-Za-z_]\w*)\2/);
+    if (heredoc) literal = { end: heredoc[3], tabs: heredoc[1] === "-" };
+    if (lostComment && line.trim() === "") out = out.slice(0, lineStart());
+    else out += "\n";
     lostComment = false;
   };
   while (i < code.length) {
+    // Lines of a YAML block scalar or a heredoc are text: copied as they are.
+    if (literal && (i === 0 || code[i - 1] === "\n")) {
+      const end = code.indexOf("\n", i) === -1 ? code.length : code.indexOf("\n", i);
+      const line = code.slice(i, end);
+      const inside =
+        literal.end !== undefined
+          ? true
+          : line.trim() === "" || line.match(/^ */)[0].length > literal.indent;
+      if (inside) {
+        if (literal.end !== undefined && (literal.tabs ? line.replace(/^\t+/, "") : line) === literal.end) {
+          literal = null;
+        }
+        out += line;
+        i = end;
+        if (i < code.length) {
+          out += "\n";
+          i++;
+        }
+        continue;
+      }
+      literal = null;
+    }
     const ch = code[i];
     if (inString) {
       if (ch === "\\" && !yaml) {
@@ -294,16 +335,18 @@ const stripComments = (code, { markers, blocks, quotes, yaml }) => {
     }
     const block = blocks.find(([open]) => code.startsWith(open, i));
     if (block) {
-      const end = code.indexOf(block[1], i + block[0].length);
-      const skipped = code.slice(i, end === -1 ? code.length : end + block[1].length);
+      const close = code.indexOf(block[1], i + block[0].length);
+      const end = close === -1 ? code.length : close + block[1].length;
+      const spansLines = code.slice(i, end).includes("\n");
       removeComment();
-      // The lines a block comment spans are gone; its own line stays open.
-      i += skipped.length;
+      if (spansLines) {
+        newline();
+        lostComment = true;
+      }
+      i = end;
       continue;
     }
-    const atBoundary = i === 0 || /\s/.test(code[i - 1]);
-    const marker =
-      atBoundary && markers.find(m => code.startsWith(m, i) && !(m === "#" && code[i + 1] === "!"));
+    const marker = markers.find(m => code.startsWith(m, i) && startsComment(code, i, m));
     if (marker) {
       const end = code.indexOf("\n", i);
       removeComment();
@@ -352,6 +395,7 @@ export const pythonSkeletons = values =>
           input: JSON.stringify(values),
           encoding: "utf8",
           maxBuffer: 64 * 1024 * 1024,
+          timeout: 120_000,
         })
       );
 
@@ -376,6 +420,7 @@ export const codeSkeleton = (lang, value) => {
     ],
     quotes: quotesFor(lang),
     yaml: YAML.has(lang),
+    shell: SHELL.has(lang),
   });
 };
 

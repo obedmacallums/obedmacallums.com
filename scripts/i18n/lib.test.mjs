@@ -1068,3 +1068,67 @@ test("comment markers inside strings are code in every language", () => {
   assert.doesNotMatch(check("js", "// note\nconst a = 1; /* why */\n", "// nota\n// más\nconst a = 1; /* por qué */\n"), /code block/);
   assert.doesNotMatch(check("yaml", "name: it's # owner\nport: 80 # http", "name: it's # owner\nport: 80 # http interno"), /code block/);
 });
+
+const langCheck = (lang, a, b) => {
+  const block = code => `\`\`\`${lang}\n${code}\n\`\`\``;
+  return validateTranslation(mdItem, withBody(goodEs, block(b)), srcWith(block(a)), opts).join();
+};
+
+test("whitespace-only lines inside Python strings are code", () => {
+  assert.match(pyCheck('x = """a\n  \nb"""', 'x = """a\n\nb"""'), /code block/);
+  assert.match(pyCheck('    x = """a\n  \nb"""', '    x = """a\n\nb"""'), /code block/);
+});
+
+test("debug f-strings are compared as written", () => {
+  assert.match(pyCheck('print(f"{x=}")', 'print(f"{x = }")'), /code block/);
+});
+
+test("a dedented translated comment does not hide an indented snippet's docstring", () => {
+  assert.doesNotMatch(
+    pyCheck('    # A note\n    def f():\n        """Doc."""\n        return 1', '# Una nota\n    def f():\n        """Texto."""\n        return 1'),
+    /code block/
+  );
+});
+
+test("YAML block scalars are text, not comments", () => {
+  assert.match(langCheck("yaml", "label: |\n  Save # draft\nport: 80", "label: |\n  Save # final\nport: 80"), /code block/);
+  assert.match(langCheck("yaml", "run: >-\n  echo a # b\n  echo c", "run: >-\n  echo a # z\n  echo c"), /code block/);
+  assert.doesNotMatch(langCheck("yaml", "label: | # keep\n  Save\nport: 80 # http", "label: | # guardar\n  Save\nport: 80 # http interno"), /code block/);
+});
+
+test("shell heredocs are text, not comments", () => {
+  assert.match(langCheck("bash", "cat <<EOF > a.conf\n# keep this\nEOF\necho hi # greet", "cat <<EOF > a.conf\n# cambiado\nEOF\necho hi # greet"), /code block/);
+  assert.doesNotMatch(langCheck("bash", "cat <<'EOF' > a\nx\nEOF\necho hi # greet", "cat <<'EOF' > a\nx\nEOF\necho hi # saludo"), /code block/);
+});
+
+test("removing a block comment keeps its line break", () => {
+  assert.match(langCheck("js", "function f() { return /*\n note */ 1; }", "function f() { return 1; }"), /code block/);
+  assert.doesNotMatch(langCheck("js", "/**\n * Adds.\n */\nconst a = 1;", "/**\n * Suma.\n * Dos líneas.\n */\nconst a = 1;"), /code block/);
+});
+
+test("line comments right after code may be translated", () => {
+  assert.doesNotMatch(langCheck("js", "let a=1;// note", "let a=1;// nota"), /code block/);
+  assert.doesNotMatch(langCheck("sql", "SELECT 1;-- note", "SELECT 1;-- nota"), /code block/);
+});
+
+test("raw HTML headings make translated fragment links fall back to English", () => {
+  const en = "---\ntitle: Raw\n---\n\n<h2>Setup</h2>\n\n## Setup\n";
+  write("src/content/blog/raw.md", en);
+  write("src/content/blog/es/raw.md", `---\ntitle: Crudo\ntranslationOf: "raw"\nsourceHash: "${sha256(en)}"\n---\n\n<h2>Inicio</h2>\n\n## Configuración\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "raw" ? join(root, "src/content/blog/raw.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "#setup" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/raw.md"), data: { astro: { frontmatter: { translationOf: "raw" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "/posts/raw/#setup");
+});
+
+test("fallback to the English page keeps the query", () => {
+  assert.deepEqual(
+    fragmentRun(fragmentSetup({ hash: "0".repeat(64) }), ["/posts/guides/setup/?view=full#setup"]),
+    ["/posts/guides/setup/?view=full#setup"]
+  );
+});

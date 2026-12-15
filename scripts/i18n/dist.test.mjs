@@ -29,8 +29,19 @@ const htmlFiles = dir =>
     .map(e => join(e.parentPath ?? e.path, e.name).slice(DIST.length + 1).replace(/\\/g, "/"));
 
 /** Whether an internal href resolves to a file of the built site. */
+/** decodeURIComponent, or null for a malformed escape (a broken link). */
+const safeDecode = text => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return null;
+  }
+};
+
 const resolves = href => {
-  const path = decodeURIComponent(href.replace(/[?#].*$/, "")).replace(/^\//, "");
+  const decoded = safeDecode(href.replace(/[?#].*$/, ""));
+  if (decoded === null) return false;
+  const path = decoded.replace(/^\//, "");
   if (path === "" || path.endsWith("/")) return existsSync(join(DIST, path, "index.html"));
   return (
     existsSync(join(DIST, path)) ||
@@ -433,7 +444,9 @@ const hasAnchor = (html, id) =>
 
 /** The HTML file a site path is served from (relative to dist), or null. */
 const servedFile = path => {
-  const rel = decodeURIComponent(path).replace(/^\//, "");
+  const decoded = safeDecode(path);
+  if (decoded === null) return null;
+  const rel = decoded.replace(/^\//, "");
   const candidates =
     rel === "" || rel.endsWith("/")
       ? [`${rel}index.html`]
@@ -466,10 +479,8 @@ const brokenSiteLinks = (files, wanted) => {
         continue;
       }
       if (!hash || !target.endsWith(".html")) continue;
-      let anchor;
-      try {
-        anchor = decodeURIComponent(hash);
-      } catch {
+      const anchor = safeDecode(hash);
+      if (anchor === null) {
         problems.push(`${file}: ${href} (malformed #${hash})`);
         continue;
       }

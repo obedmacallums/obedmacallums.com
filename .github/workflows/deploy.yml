@@ -141,8 +141,8 @@ jobs:
             --output-format stream-json --verbose \
             < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/claude.jsonl" || status=$?
           # The last result line is the session's own; earlier ones are subagents'.
-          jq -nrR '[inputs | fromjson? | select(.type == "result")] | last // {}
-            | "result: \(.subtype // "none") is_error=\(.is_error // "n/a") turns=\(.num_turns // "n/a") cost_usd=\(.total_cost_usd // "n/a")\n\(.result // "" | tostring | .[0:500])"' \
+          jq -nrR '[inputs | fromjson? | objects | select(.type == "result")] | last // {}
+            | "result: \(.subtype // "none") is_error=\(if .is_error == null then "n/a" else .is_error end) turns=\(.num_turns // "n/a") cost_usd=\(.total_cost_usd // "n/a")\n\(.result // "" | tostring | .[0:500])"' \
             "$RUNNER_TEMP/claude.jsonl" || true
           # Whatever was written is still collected and validated; an early
           # exit only means some targets may be missing (retried next run).
@@ -154,7 +154,7 @@ jobs:
         if: always()
         run: |
           [ -s "$RUNNER_TEMP/claude.jsonl" ] || exit 0
-          jq -nrR '[inputs | fromjson? | select(.type == "result")] | last // {} | .permission_denials // []
+          jq -nrR '[inputs | fromjson? | objects | select(.type == "result")] | last // {} | .permission_denials // []
             | if length == 0 then "No permission denials"
               else .[] | "::warning title=Permission denied to Claude::\(.tool_name)"
               end' "$RUNNER_TEMP/claude.jsonl" || true
@@ -166,7 +166,7 @@ jobs:
         run: |
           [ -s "$RUNNER_TEMP/claude.jsonl" ] || exit 0
           # -R + fromjson?: each line on its own, a malformed one is skipped.
-          jq -cR 'fromjson? |
+          jq -cR 'fromjson? | objects |
             if .type == "result" then
               {type, subtype, is_error, num_turns, total_cost_usd,
                permission_denials: [.permission_denials[]? | .tool_name],
