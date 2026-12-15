@@ -92,6 +92,27 @@ export const headingIds = (body, { rawHtml = false } = {}) => {
   return ids;
 };
 
+// mdast-util-to-string without image alt text, as mdast-util-toc reads headings.
+const mdastText = node =>
+  typeof node.value === "string" && node.type !== "image"
+    ? node.value
+    : (node.children ?? []).map(mdastText).join("");
+
+/**
+ * The anchors remark-toc links to for each Markdown heading, in order
+ * (github-slugger over the heading's Markdown text, raw HTML tags included,
+ * after smartypants as in Astro); they differ from the rendered ids when a
+ * heading holds inline HTML such as <kbd>.
+ */
+export const tocAnchors = body => {
+  const slugger = new GithubSlugger();
+  const anchors = [];
+  walk(astroMarkdown.runSync(astroMarkdown.parse(body)), node => {
+    if (node.type === "heading") anchors.push(slugger.slug(mdastText(node)));
+  });
+  return anchors;
+};
+
 /** Every id and name attribute a Markdown body renders (raw HTML included). */
 export const explicitAnchors = body => {
   const anchors = new Set();
@@ -128,10 +149,13 @@ export const analyzeMarkdown = body => {
     else if (node.type === "heading") facts.headings.push(node.depth);
     else if (node.type === "text") facts.textLength += node.value.length;
   });
-  // Every rendered <code>/<pre> text but inline code (compared on its own,
-  // as a set): fenced blocks match one to one, so a raw HTML sample that
-  // repeats one of them still counts.
-  const inlineCode = new Set(facts.inline);
+  // Every rendered <code>/<pre> text but Markdown inline code (compared on
+  // its own, as a set), recognized by its source position: fenced blocks
+  // match one to one, and raw HTML samples count whatever their text.
+  const inlineCodeAt = new Set();
+  walk(tree, node => {
+    if (node.type === "inlineCode") inlineCodeAt.add(node.position?.start.offset);
+  });
   facts.rawCode = [];
   walk(toHtml.runSync(tree), node => {
     if (node.type === "raw") facts.elements.push({ tag: "#raw", props: [] });
@@ -142,7 +166,7 @@ export const analyzeMarkdown = body => {
       (node.tagName === "pre" && !hasDescendant(node, "code"))
     ) {
       const text = textOf(node).replace(/\n$/, "");
-      if (!inlineCode.has(text)) facts.rawCode.push(text);
+      if (!inlineCodeAt.has(node.position?.start.offset)) facts.rawCode.push(text);
     }
     const properties = node.properties ?? {};
     facts.elements.push({
@@ -267,12 +291,10 @@ export const validateBody = (body, sourceBody, locale) => {
     }
   }
 
-  // Every link and image keeps its element, attribute and number of uses;
-  // in-page anchors follow translated headings and are not compared.
+  // Every link and image keeps its element, attribute and number of uses.
+  // In-page anchors too: the build points them at the translated headings.
   const keyed = (facts, strip) =>
-    facts.urls
-      .filter(({ url }) => !url.startsWith("#"))
-      .map(({ where, url }) => `${where} ${strip ? stripLocale(url, locale) : url}`);
+    facts.urls.map(({ where, url }) => `${where} ${strip ? stripLocale(url, locale) : url}`);
   for (const item of missingFrom(keyed(translated, true), keyed(source, false))) {
     errors.add(`link not in the source: ${item.slice(0, 140)}`);
   }

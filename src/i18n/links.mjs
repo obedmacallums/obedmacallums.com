@@ -10,7 +10,11 @@ import {
   sha256,
   targetPath,
 } from "../../scripts/i18n/lib.mjs";
-import { explicitAnchors, headingIds } from "../../scripts/i18n/markdown.mjs";
+import {
+  explicitAnchors,
+  headingIds,
+  tocAnchors,
+} from "../../scripts/i18n/markdown.mjs";
 
 const LOCALIZED_ROUTES = /^\/(posts|tags|archives|search|about)(\/|$)/;
 
@@ -161,7 +165,14 @@ export const rehypeLocalizeLinks = ({
       const headings = headingIds(content, { rawHtml: translated });
       // Every anchor of the page: heading ids and explicit id/name attributes.
       const anchors = new Set([...headings, ...explicitAnchors(content)]);
-      const value = { data, hash: sha256(text), headings, anchors };
+      // Table of contents anchor → rendered heading id (they differ for
+      // headings with inline HTML), when every heading lines up.
+      const toc = tocAnchors(content);
+      const tocMap =
+        toc.length === headings.length
+          ? new Map(toc.map((anchor, i) => [anchor, headings[i]]))
+          : new Map();
+      const value = { data, hash: sha256(text), headings, anchors, tocMap };
       cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
       return value;
     } catch {
@@ -186,6 +197,7 @@ export const rehypeLocalizeLinks = ({
       translated.data.sourceHash === english.hash &&
       english.headings.length === translated.headings.length;
     return {
+      toc: translated?.tocMap ?? new Map(),
       english: english?.anchors ?? new Set(),
       translated: translated?.anchors ?? new Set(),
       map: verified
@@ -201,7 +213,8 @@ export const rehypeLocalizeLinks = ({
   /**
    * `href`, a link with a fragment to the translated page `kind`/`id`.
    * Generated links (the table of contents, built from the translated
-   * headings) are already right. Authored links were copied from the English
+   * headings) are right, except for headings with inline HTML, whose
+   * rendered id they are pointed at. Authored links were copied from the English
    * source and carry its anchors: they are pointed at the translated heading
    * in the same position, or, when the translation cannot be matched to its
    * current English source, at `englishHref`, the English page that has the
@@ -211,11 +224,16 @@ export const rehypeLocalizeLinks = ({
     href,
     { kind, id, locale, englishHref, authored }
   ) => {
-    if (!authored) return href;
     const hash = href.indexOf("#");
     const anchor = safeDecode(href.slice(hash + 1));
     if (anchor === null) return href;
     const headings = pageHeadings(kind, id, locale);
+    if (!authored) {
+      // A table of contents link: right, unless its heading holds inline HTML.
+      if (headings.translated.has(anchor)) return href;
+      const rendered = headings.toc.get(anchor);
+      return rendered ? `${href.slice(0, hash)}#${rendered}` : href;
+    }
     if (headings.map) {
       const translated = headings.map.get(anchor);
       return translated ? `${href.slice(0, hash)}#${translated}` : href;

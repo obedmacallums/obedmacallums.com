@@ -1053,3 +1053,32 @@ test("raw HTML code that repeats a fenced sample cannot disappear", () => {
   const src = srcWith("```python\nx = 1\n```\n\n<pre>x = 1</pre>");
   assert.match(validateTranslation(mdItem, withBody(goodEs, "```python\nx = 1\n```"), src, opts).join(), /code/);
 });
+
+test("fragment links must match the source", () => {
+  const src = srcWith("See [start](#setup) and [usage](#usage).\n\n## Setup\n\n## Usage");
+  const es = withBody(goodEs, "Ver [inicio](#usage) y [uso](#usage).\n\n## Configuración\n\n## Uso");
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /#setup|#usage|link/);
+  const ok = withBody(goodEs, "Ver [inicio](#setup) y [uso](#usage).\n\n## Configuración\n\n## Uso");
+  assert.deepEqual(validateTranslation(mdItem, ok, src, opts), []);
+});
+
+test("raw HTML code samples count even when inline code repeats their text", () => {
+  const src = srcWith("Use `foo` and `bar`.\n\n<pre><code>foo</code></pre>");
+  const es = withBody(goodEs, "Usa `foo` y `bar`.\n\n<pre><code>bar</code></pre>");
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /code/);
+});
+
+test("generated TOC links point at the ids Astro renders for headings with inline HTML", () => {
+  const en = "---\ntitle: K\n---\n\n## Press <kbd>Enter</kbd>\n";
+  write("src/content/blog/kbd.md", en);
+  write("src/content/blog/es/kbd.md", `---\ntitle: K\ntranslationOf: "kbd"\nsourceHash: "${sha256(en)}"\n---\n\n## Pulsa <kbd>Enter</kbd>\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "kbd" ? join(root, "src/content/blog/kbd.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "#pulsa-kbdenterkbd" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/kbd.md"), data: { astro: { frontmatter: { translationOf: "kbd" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "#pulsa-enter");
+});
