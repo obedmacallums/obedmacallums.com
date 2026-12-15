@@ -187,11 +187,14 @@ export const analyzeMarkdown = body => {
         .map(name => name.toLowerCase())
         .sort(),
     });
-    for (const [name, value] of Object.entries(properties)) {
-      if (URL_PROPS.has(name.toLowerCase())) {
-        for (const url of [value].flat()) {
-          facts.urls.push({ where: `${node.tagName}.${name.toLowerCase()}`, url: String(url).trim() });
-        }
+    // URL attributes of one element in a fixed order: elements keep their
+    // order, their attributes may come in any.
+    const urlProps = Object.entries(properties)
+      .filter(([name]) => URL_PROPS.has(name.toLowerCase()))
+      .sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    for (const [name, value] of urlProps) {
+      for (const url of [value].flat()) {
+        facts.urls.push({ where: `${node.tagName}.${name.toLowerCase()}`, url: String(url).trim() });
       }
     }
   });

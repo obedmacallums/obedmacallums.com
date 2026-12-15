@@ -1107,3 +1107,24 @@ test("TOC links are corrected even when the page also has raw HTML headings", ()
   );
   assert.equal(out.children[0].properties.href, "#pulsa-enter");
 });
+
+test("TOC links use the position mapping before an anchor that merely exists", () => {
+  const en = '---\ntitle: K\n---\n\n<span id="uso-kbdesckbd"></span>\n\n## Use <kbd>Esc</kbd>\n';
+  write("src/content/blog/kbd3.md", en);
+  write("src/content/blog/es/kbd3.md", `---\ntitle: K\ntranslationOf: "kbd3"\nsourceHash: "${sha256(en)}"\n---\n\n<span id="uso-kbdesckbd"></span>\n\n## Uso <kbd>Esc</kbd>\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "kbd3" ? join(root, "src/content/blog/kbd3.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "#uso-kbdesckbd" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/kbd3.md"), data: { astro: { frontmatter: { translationOf: "kbd3" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "#uso-esc");
+});
+
+test("URL attributes of one element may come in any order", () => {
+  const src = srcWith('<video src="/v.mp4" poster="/p.png"></video>');
+  const es = withBody(goodEs, '<video poster="/p.png" src="/v.mp4"></video>');
+  assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
+});

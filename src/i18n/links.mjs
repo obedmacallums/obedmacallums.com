@@ -225,8 +225,8 @@ export const rehypeLocalizeLinks = ({
     if (anchor === null) return href;
     const headings = pageHeadings(kind, id, locale);
     if (!authored) {
-      // A table of contents link: right, unless its heading holds inline HTML.
-      if (headings.translated.has(anchor)) return href;
+      // A table of contents link: to the id its heading renders with (it
+      // differs when the heading holds inline HTML).
       const rendered = headings.toc.get(anchor);
       return rendered ? `${href.slice(0, hash)}#${rendered}` : href;
     }
