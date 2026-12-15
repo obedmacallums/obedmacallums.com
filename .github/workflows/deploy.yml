@@ -248,12 +248,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      # Python code blocks are checked with Python's own tokenizer and ast.
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
       - name: Install dependencies
         run: npm ci
 

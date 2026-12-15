@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import matter from "gray-matter";
 import { localizeHref, rehypeLocalizeLinks } from "../../src/i18n/links.mjs";
-import { headingIds, validateBody } from "./markdown.mjs";
+import { headingIds } from "./markdown.mjs";
 import {
   applyTranslations,
   englishPostId,
@@ -196,8 +196,7 @@ const goodEs = sourceMd
   .replace("slug: docker-basics\n", "")
   .replace('description: "Learn Docker"', 'description: "Aprende Docker"')
   .replace("Intro.", "Introducción.")
-  .replace("## Table of Contents", "## Tabla de contenidos")
-  .replace("# build the image", "# construir la imagen");
+  .replace("## Table of Contents", "## Tabla de contenidos");
 
 const mdItem = {
   locale: "es",
@@ -605,9 +604,6 @@ const richEs = withBody(
   ].join("\n")
 );
 
-test("translated comments and docstrings in code are accepted", () => {
-  assert.deepEqual(validateTranslation(mdItem, richEs, richSource, opts), []);
-});
 
 test("changed code is rejected", () => {
   const bad = richEs.replace('return "pong"', 'return "ping"');
@@ -649,13 +645,6 @@ test("localizeHref handles nested post ids", () => {
   assert.equal(localizeHref("/posts/2/", "es", has), "/posts/2/");
 });
 
-test("single-quoted docstrings may be translated too", () => {
-  const src = richSource.replace('"""Return pong."""', "'''Return pong.'''");
-  const es = richEs.replace('"""Devuelve pong."""', "'''Devuelve pong.'''");
-  assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
-  const bad = es.replace('return "pong"', 'return "pang"');
-  assert.ok(validateTranslation(mdItem, bad, src, opts).length > 0);
-});
 
 // ---------- third review ----------
 
@@ -696,7 +685,7 @@ test("code checks keep shell options, indentation and data strings", () => {
   for (const [lang, en, es] of cases) {
     const src = codeSource(lang)(en);
     const ok = goodEs
-      .replace(/```bash\n# construir la imagen\ndocker build \.\n```\n/, "")
+      .replace(/```bash\n# build the image\ndocker build \.\n```\n/, "")
       .replace("Introducción.", `Introducción.\n\n\`\`\`${lang}\n${en}\n\`\`\``);
     const bad = ok.replace(en, es);
     assert.deepEqual(validateTranslation(mdItem, ok, src, opts), [], `${lang} unchanged`);
@@ -791,39 +780,6 @@ test("links to translations of unpublished posts stay in English", () => {
   );
 });
 
-// ---------- comments in plain-text blocks (Codex review 4, I3) ----------
-
-const REPO = fileURLToPath(new URL("../..", import.meta.url));
-
-test("translated comments in text and unlabelled blocks are accepted", () => {
-  for (const name of [
-    "gsplat-lidar-gaussian-splats.md",
-    "agent-skills-mcp-python.md",
-    "testing-python-pytest.md",
-  ]) {
-    const body = matter(
-      readFileSync(join(REPO, "src/content/blog", name), "utf8").replace(/\r\n/g, "\n")
-    ).content;
-    // Translate the comments of text/unlabelled blocks only.
-    let fence = null;
-    const translated = body
-      .split("\n")
-      .map(line => {
-        const marker = line.match(/^```(.*)$/);
-        if (marker) {
-          fence = fence === null ? marker[1].trim() : null;
-          return line;
-        }
-        return fence !== null && ["", "text"].includes(fence)
-          ? line.replace(/(\s)# .*$/, "$1# comentario traducido")
-          : line;
-      })
-      .join("\n");
-    assert.notEqual(translated, body, `${name}: fixture changed nothing`);
-    assert.deepEqual(validateBody(translated, body, "es"), [], name);
-  }
-});
-
 test("text blocks still reject changed content outside comments", () => {
   const src = srcWith("```text\ndata/\n├── scan.laz          # point cloud\n```");
   const es = withBody(goodEs, "```text\ndata/\n├── scan.las          # nube de puntos\n```");
@@ -842,28 +798,6 @@ test("raw HTML code samples must match the source", () => {
   assert.ok(validateTranslation(mdItem, changed, src, opts).length > 0);
 });
 
-test("comment markers inside strings are code, not comments", () => {
-  const block = (lang, code) => `\`\`\`${lang}\n${code}\n\`\`\``;
-  const cases = [
-    ["python", 'x = "a # one"', 'x = "a # two"'],
-    ["js", 'const u = "http://a // one";', 'const u = "http://a // two";'],
-    ["bash", "echo 'a # one'", "echo 'a # two'"],
-    ["python", 'q = (\n    """SELECT 1"""\n)', 'q = (\n    """SELECT 2"""\n)'],
-  ];
-  for (const [lang, en, es] of cases) {
-    const src = srcWith(block(lang, en));
-    const bad = withBody(goodEs, block(lang, es));
-    assert.match(validateTranslation(mdItem, bad, src, opts).join(), /code block/, `${lang}: ${es}`);
-  }
-  // A real comment after a string may still be translated.
-  const src = srcWith(block("python", 'x = "a # b"  # the value'));
-  const ok = withBody(goodEs, block("python", 'x = "a # b"  # el valor'));
-  assert.doesNotMatch(validateTranslation(mdItem, ok, src, opts).join(), /code block/);
-  // Docstrings: the first statement of a def may be translated.
-  const doc = srcWith(block("python", 'def f():\n    """Return one."""\n    return 1'));
-  const docEs = withBody(goodEs, block("python", 'def f():\n    """Devuelve uno."""\n    return 1'));
-  assert.doesNotMatch(validateTranslation(mdItem, docEs, doc, opts).join(), /code block/);
-});
 
 test("an HTML image that disappears is rejected", () => {
   const src = srcWith('<img src="/assets/dev.svg" alt="dev">');
@@ -895,29 +829,8 @@ test("englishPostId drops a trailing index like Astro", () => {
   assert.equal(englishPostId("guides/Intro Post.md", {}), "guides/intro-post");
 });
 
-test("a module docstring after leading comments may be translated", () => {
-  const block = code => `\`\`\`python\n${code}\n\`\`\``;
-  const src = srcWith(block('# scripts/summarize.py\n"""Summarize feedback.\n\nUsage: python summarize.py\n"""\nimport json'));
-  const es = withBody(goodEs, block('# scripts/summarize.py\n"""Resume el feedback.\n\nUso: python summarize.py\n"""\nimport json'));
-  assert.doesNotMatch(validateTranslation(mdItem, es, src, opts).join(), /code block/);
-});
 
-test("a docstring after a triple-quoted SQL string may be translated", () => {
-  const block = code => `\`\`\`python\n${code}\n\`\`\``;
-  const code = doc =>
-    `def setup(db):\n    """Create the table."""\n    db.execute("""\n        CREATE TABLE t (id INTEGER)\n    """)\n\ndef test_insert(db):\n    """${doc}"""\n    db.execute("INSERT INTO t VALUES (1)")`;
-  const src = srcWith(block(code("Test inserting a row.")));
-  const es = withBody(goodEs, block(code("Prueba la inserción de una fila.")));
-  assert.doesNotMatch(validateTranslation(mdItem, es, src, opts).join(), /code block/);
-});
 
-test("a changed triple-quoted SQL string is still rejected", () => {
-  const block = code => `\`\`\`python\n${code}\n\`\`\``;
-  const code = sql => `def setup(db):\n    """Create the table."""\n    db.execute("""\n        ${sql}\n    """)`;
-  const src = srcWith(block(code("CREATE TABLE t (id INTEGER)")));
-  const es = withBody(goodEs, block(code("DROP TABLE t")));
-  assert.match(validateTranslation(mdItem, es, src, opts).join(), /code block/);
-});
 
 test("headingIds slugs headings like Astro", () => {
   assert.deepEqual(
@@ -953,37 +866,11 @@ test("fragment links in translations point to the translated heading", () => {
   );
 });
 
-const pyBlock = code => `\`\`\`python\n${code}\n\`\`\``;
-const pyCheck = (srcCode, esCode) =>
-  validateTranslation(mdItem, withBody(goodEs, pyBlock(esCode)), srcWith(pyBlock(srcCode)), opts).join();
 
-test("a triple-quoted dict value is code, not a docstring", () => {
-  const code = v => `data = {\n    "key":\n    """${v}""",\n}`;
-  assert.match(pyCheck(code("safe"), code("changed")), /code block/);
-});
 
-test("a triple-quoted string after a block opener that is not def or class is code", () => {
-  const code = v => `if True:\n    """${v}"""\n    run()`;
-  assert.match(pyCheck(code("safe"), code("changed")), /code block/);
-});
 
-test("triple quotes inside a comment do not hide the next docstring", () => {
-  const code = (c, d) => `# Example: """\n# ${c}\ndef f():\n    """${d}"""\n    return 1`;
-  assert.doesNotMatch(pyCheck(code("note", "Return one."), code("nota", "Devuelve uno.")), /code block/);
-});
 
-test("prefixed docstrings may be translated, prefixed strings may not change", () => {
-  const doc = d => `def f():\n    r"""${d}"""\n    return 1`;
-  assert.doesNotMatch(pyCheck(doc("Raw doc."), doc("Doc crudo.")), /code block/);
-  const fstr = v => `def f(x):\n    return f"""${v} {x}"""`;
-  assert.match(pyCheck(fstr("value"), fstr("valor")), /code block/);
-});
 
-test("class and async def docstrings may be translated; multi-line headers too", () => {
-  const code = (a, b) =>
-    `class A:\n    """${a}"""\n\n    async def run(\n        self, x: dict = {"k": 1},\n    ) -> None:\n        """${b}"""\n        await go(x)`;
-  assert.doesNotMatch(pyCheck(code("A thing.", "Run it."), code("Una cosa.", "Ejecútalo.")), /code block/);
-});
 
 test("headingIds applies smartypants like Astro", () => {
   assert.deepEqual(headingIds('## Uno -- dos\n\n## "Quoted" words...'), ["uno--dos", "quoted-words"]);
@@ -1041,76 +928,21 @@ test("headingIds counts only Markdown headings, like Astro", () => {
   assert.deepEqual(headingIds("<h2>Setup</h2>\n\n## Setup\n\n## Use <kbd>Ctrl</kbd>"), ["setup", "use-ctrl"]);
 });
 
-test("triple-quoted string whitespace and bytes docstrings are code", () => {
-  assert.match(pyCheck('x = """a \nb"""', 'x = """a\nb"""'), /code block/);
-  assert.match(pyCheck('x = """a\n\nb"""', 'x = """a\nb"""'), /code block/);
-  assert.match(pyCheck('b"Documentation"\nx = 1', 'b"Documentación"\nx = 1'), /code block/);
-  assert.match(pyCheck('"Documentation"\nx = 1', '"""Unterminated\nx = 1'), /code block/);
-});
 
-test("nested f-string quotes cannot hide code changes", () => {
-  assert.match(pyCheck('x = f"{ "#" + "A" }"', 'x = f"{ "#" + "B" }"'), /code block/);
-});
 
-test("Python docstrings found by the parser may be translated", () => {
-  assert.doesNotMatch(pyCheck('class A: """Old"""', 'class A: """Viejo"""'), /code block/);
-  assert.doesNotMatch(pyCheck('def f():\n    """Old"""; x = 1', 'def f():\n    """Viejo"""; x = 1'), /code block/);
-  assert.doesNotMatch(pyCheck('def f():\n\t("Old"\n\t " text")', 'def f():\n\t("Viejo"\n\t " texto")'), /code block/);
-  assert.match(pyCheck('def f():\n    """Old"""; x = 1', 'def f():\n    """Viejo"""; x = 2'), /code block/);
-});
 
-test("comment markers inside strings are code in every language", () => {
-  const block = (lang, code) => `\`\`\`${lang}\n${code}\n\`\`\``;
-  const check = (lang, a, b) =>
-    validateTranslation(mdItem, withBody(goodEs, block(lang, b)), srcWith(block(lang, a)), opts).join();
-  assert.match(check("js", 'const s = "/* old */";', 'const s = "/* new */";'), /code block/);
-  assert.match(check("yaml", 'key: "a # b"', 'key: "a # c"'), /code block/);
-  assert.match(check("js", "const s = `a \n\nb`;", "const s = `a\nb`;"), /code block/);
-  assert.doesNotMatch(check("js", "// note\nconst a = 1; /* why */\n", "// nota\n// más\nconst a = 1; /* por qué */\n"), /code block/);
-  assert.doesNotMatch(check("yaml", "name: it's # owner\nport: 80 # http", "name: it's # owner\nport: 80 # http interno"), /code block/);
-});
 
 const langCheck = (lang, a, b) => {
   const block = code => `\`\`\`${lang}\n${code}\n\`\`\``;
   return validateTranslation(mdItem, withBody(goodEs, block(b)), srcWith(block(a)), opts).join();
 };
 
-test("whitespace-only lines inside Python strings are code", () => {
-  assert.match(pyCheck('x = """a\n  \nb"""', 'x = """a\n\nb"""'), /code block/);
-  assert.match(pyCheck('    x = """a\n  \nb"""', '    x = """a\n\nb"""'), /code block/);
-});
 
-test("debug f-strings are compared as written", () => {
-  assert.match(pyCheck('print(f"{x=}")', 'print(f"{x = }")'), /code block/);
-});
 
-test("a dedented translated comment does not hide an indented snippet's docstring", () => {
-  assert.doesNotMatch(
-    pyCheck('    # A note\n    def f():\n        """Doc."""\n        return 1', '# Una nota\n    def f():\n        """Texto."""\n        return 1'),
-    /code block/
-  );
-});
 
-test("YAML block scalars are text, not comments", () => {
-  assert.match(langCheck("yaml", "label: |\n  Save # draft\nport: 80", "label: |\n  Save # final\nport: 80"), /code block/);
-  assert.match(langCheck("yaml", "run: >-\n  echo a # b\n  echo c", "run: >-\n  echo a # z\n  echo c"), /code block/);
-  assert.doesNotMatch(langCheck("yaml", "label: | # keep\n  Save\nport: 80 # http", "label: | # guardar\n  Save\nport: 80 # http interno"), /code block/);
-});
 
-test("shell heredocs are text, not comments", () => {
-  assert.match(langCheck("bash", "cat <<EOF > a.conf\n# keep this\nEOF\necho hi # greet", "cat <<EOF > a.conf\n# cambiado\nEOF\necho hi # greet"), /code block/);
-  assert.doesNotMatch(langCheck("bash", "cat <<'EOF' > a\nx\nEOF\necho hi # greet", "cat <<'EOF' > a\nx\nEOF\necho hi # saludo"), /code block/);
-});
 
-test("removing a block comment keeps its line break", () => {
-  assert.match(langCheck("js", "function f() { return /*\n note */ 1; }", "function f() { return 1; }"), /code block/);
-  assert.doesNotMatch(langCheck("js", "/**\n * Adds.\n */\nconst a = 1;", "/**\n * Suma.\n * Dos líneas.\n */\nconst a = 1;"), /code block/);
-});
 
-test("line comments right after code may be translated", () => {
-  assert.doesNotMatch(langCheck("js", "let a=1;// note", "let a=1;// nota"), /code block/);
-  assert.doesNotMatch(langCheck("sql", "SELECT 1;-- note", "SELECT 1;-- nota"), /code block/);
-});
 
 test("raw HTML headings make translated fragment links fall back to English", () => {
   const en = "---\ntitle: Raw\n---\n\n<h2>Setup</h2>\n\n## Setup\n";
@@ -1134,32 +966,10 @@ test("fallback to the English page keeps the query", () => {
   );
 });
 
-test("YAML escapes inside quoted scalars do not end the string", () => {
-  assert.match(langCheck("yaml", 'message: "Say \\" # hello"', 'message: "Say \\" # hola"'), /code block/);
-  assert.match(langCheck("yaml", "message: 'it''s # hello'", "message: 'it''s # hola'"), /code block/);
-  assert.match(langCheck("yaml", 'message: "a\n  # b"', 'message: "a\n  # c"'), /code block/);
-});
 
-test("JS regex literals and unterminated block comments are code", () => {
-  assert.match(langCheck("js", "const pattern = /[/*]/;\nconst value = 'hello';", "const pattern = /[/*]/;\nconst value = 'hola';"), /code block/);
-  assert.match(langCheck("css", "a { color: red; } /* open\nb { color: blue; }", "a { color: red; } /* open\nb { color: green; }"), /code block/);
-  assert.doesNotMatch(langCheck("js", "const r = a / b; // ratio\nconst s = /x\\/y/g; // path", "const r = a / b; // razón\nconst s = /x\\/y/g; // ruta"), /code block/);
-});
 
-test("every heredoc of a line is text", () => {
-  assert.match(langCheck("bash", "cat <<A <<B\nx\nA\n# hello\nB", "cat <<A <<B\nx\nA\n# hola\nB"), /code block/);
-  assert.match(langCheck("bash", "cat <<\\EOF\n# hello\nEOF", "cat <<\\EOF\n# hola\nEOF"), /code block/);
-});
 
-test("MySQL -- needs a space to start a comment", () => {
-  assert.match(langCheck("mysql", "SELECT 10--2 AS total;", "SELECT 10--3 AS total;"), /code block/);
-  assert.doesNotMatch(langCheck("mysql", "SELECT 1; -- one", "SELECT 1; -- uno"), /code block/);
-});
 
-test("// after an identifier is a comment, not after a URL scheme", () => {
-  assert.doesNotMatch(langCheck("js", "run(x)// note\nx// other", "run(x)// nota\nx// otra"), /code block/);
-  assert.match(langCheck("go", 'u := url(file:///a)\nv := 1', 'u := url(file:///b)\nv := 1'), /code block/);
-});
 
 test("fragment links that exist in the translated page are kept, even when it is stale", () => {
   const plugin = fragmentSetup({ hash: "0".repeat(64) });
@@ -1171,39 +981,10 @@ test("fragment links that exist in the translated page are kept, even when it is
   ]);
 });
 
-test("JS comments come from the TypeScript parser", () => {
-  assert.match(langCheck("js", "if (ready) /[//]old/.test(path);", "if (ready) /[//]new/.test(path);"), /code block/);
-  assert.match(langCheck("jsx", "const a = <p>retry//old</p>;", "const a = <p>retry//new</p>;"), /code block/);
-  assert.doesNotMatch(
-    langCheck("tsx", "// note\nconst a = <p>hi</p>; /* why */\nconst b: number = 1; // one", "// nota\nconst a = <p>hi</p>; /* por qué */\nconst b: number = 1; // uno"),
-    /code block/
-  );
-  // Code TypeScript cannot parse must match exactly.
-  assert.match(langCheck("js", "const a = {\n  // note\n  ...\n};", "const a = {\n  // nota\n  ...\n};"), /code block/);
-});
 
-test("YAML comments come from the YAML lexer", () => {
-  assert.match(langCheck("yaml", 'label: !!str "retry # old"', 'label: !!str "retry # new"'), /code block/);
-  assert.match(langCheck("yaml", "anchor: &a plain # x\nref: *a", "anchor: &a plain # y\nref: *b"), /code block/);
-  assert.doesNotMatch(langCheck("yaml", "# top\nkey: value # note\nlist:\n  - a # first", "# arriba\nkey: value # nota\nlist:\n  - a # primero"), /code block/);
-});
 
-test("SQL -- needs a space after it in every dialect", () => {
-  assert.match(langCheck("sql", "SELECT 10--2;", "SELECT 10--3;"), /code block/);
-  assert.doesNotMatch(langCheck("sql", "SELECT 1; -- one", "SELECT 1; -- uno"), /code block/);
-});
 
-test("shell: quoted text and multi-line strings are code; heredocs only outside quotes", () => {
-  assert.doesNotMatch(langCheck("bash", "printf '%s\\n' '<<EOF'\n# note", "printf '%s\\n' '<<EOF'\n# nota"), /code block/);
-  assert.match(langCheck("bash", "cat <<'END-CONFIG'\n# keep\nEND-CONFIG", "cat <<'END-CONFIG'\n# changed\nEND-CONFIG"), /code block/);
-  assert.match(langCheck("bash", 'echo "a\n# b"', 'echo "a\n# c"'), /code block/);
-  assert.match(langCheck("bash", 'echo "$(date "+%F") # old"', 'echo "$(date "+%F") # new"'), /code block/);
-});
 
-test("Dockerfile comments only start lines", () => {
-  assert.match(langCheck("dockerfile", "RUN echo a # b", "RUN echo a # c"), /code block/);
-  assert.doesNotMatch(langCheck("dockerfile", "# base\nFROM python:3.12", "# base en español\nFROM python:3.12"), /code block/);
-});
 
 test("fragment links to explicit ids fall back to English when the stale translation lacks them", () => {
   const en = '---\ntitle: Setup\n---\n\n## Setup\n\n<span id="install"></span>\n';
@@ -1218,4 +999,18 @@ test("fragment links to explicit ids fall back to English when the stale transla
     { path: join(root, "src/content/blog/es/other.md"), data: { astro: { frontmatter: { translationOf: "other" } } } }
   );
   assert.equal(out.children[0].properties.href, "/posts/setup/#install");
+});
+
+test("code blocks must be copied exactly: translated comments and docstrings are rejected", () => {
+  const cases = [
+    ["python", "# build\nx = 1", "# construir\nx = 1"],
+    ["python", 'def f():\n    """Doc."""\n    return 1', 'def f():\n    """Texto."""\n    return 1'],
+    ["js", "const a = 1; // one", "const a = 1; // uno"],
+    ["yaml", "port: 80 # http", "port: 80 # http interno"],
+    ["text", "src/  # sources", "src/  # fuentes"],
+  ];
+  for (const [lang, en, es] of cases) {
+    assert.doesNotMatch(langCheck(lang, en, en), /code block/, `${lang} unchanged`);
+    assert.match(langCheck(lang, en, es), /code block 1 differs/, `${lang}: ${es}`);
+  }
 });

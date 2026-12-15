@@ -29,11 +29,6 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: "npm"
 
-      - name: "🐍 Setup Python (i18n checks of Python code)"
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
       - name: "📦 Install dependencies"
         run: npm ci
 
