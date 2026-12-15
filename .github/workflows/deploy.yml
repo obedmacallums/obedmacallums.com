@@ -147,7 +147,7 @@ jobs:
           # Whatever was written is still collected and validated; an early
           # exit only means some targets may be missing (retried next run).
           if [ "$status" -ne 0 ]; then
-            echo "::warning title=Claude exited with code $status::Some translations may be missing; see the claude-log artifact."
+            echo "::warning title=Claude exited with code $status::Some translations may be missing; see the claude-log summary artifact."
           fi
 
       - name: Permissions denied to Claude
@@ -159,12 +159,30 @@ jobs:
               else .[] | "::warning title=Permission denied to Claude::\(.tool_name): \(.tool_input | tostring | .[0:300])"
               end' "$RUNNER_TEMP/claude.jsonl" || true
 
-      - name: Upload Claude log
+      # A summary only (tools used and on which paths, tool errors, the
+      # result): enough to debug a failed run without keeping file contents.
+      - name: Summarize Claude log
+        if: always()
+        run: |
+          [ -s "$RUNNER_TEMP/claude.jsonl" ] || exit 0
+          jq -c '
+            if .type == "result" then
+              {type, subtype, is_error, num_turns, total_cost_usd, permission_denials,
+               result: (.result // "" | tostring | .[0:2000])}
+            elif .type == "assistant" then
+              (.message.content // [])[] | select(type == "object" and .type == "tool_use")
+              | {type: "tool_use", name, path: (.input.file_path // .input.path // .input.pattern // null)}
+            elif .type == "user" then
+              (.message.content // [])[] | select(type == "object" and .type == "tool_result" and .is_error == true)
+              | {type: "tool_error", content: (.content | tostring | .[0:500])}
+            else empty end' "$RUNNER_TEMP/claude.jsonl" > "$RUNNER_TEMP/claude-summary.jsonl" || true
+
+      - name: Upload Claude log summary
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: claude-log-${{ matrix.locale }}
-          path: ${{ runner.temp }}/claude.jsonl
+          path: ${{ runner.temp }}/claude-summary.jsonl
           if-no-files-found: ignore
           retention-days: 7
 
@@ -262,8 +280,8 @@ jobs:
           fi
           git status --short
 
-      # English link problems are reported by CI on pull requests; they must
-      # not hold back translations.
+      # Broken links in English pages ("English pages only link ..." tests) are
+      # the English source's problem: they must not hold back translations.
       - name: Build and test
         run: |
           npm run build

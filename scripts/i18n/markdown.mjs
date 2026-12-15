@@ -7,6 +7,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 import rehypeRaw from "rehype-raw";
+import GithubSlugger from "github-slugger";
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
 const toHtml = unified()
@@ -59,6 +60,26 @@ const missingFrom = (a, b) => {
     else missing.push(item);
   }
   return missing;
+};
+
+/**
+ * The ids Astro gives the headings of a Markdown body, in order: an explicit
+ * id is kept, otherwise github-slugger over the heading text (as Astro's
+ * rehypeHeadingIds does).
+ */
+export const headingIds = body => {
+  const slugger = new GithubSlugger();
+  const ids = [];
+  walk(toHtml.runSync(markdown.parse(body)), node => {
+    if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) return;
+    const explicit = node.properties?.id;
+    if (typeof explicit === "string") {
+      ids.push(explicit);
+      return;
+    }
+    ids.push(slugger.slug(textOf(node)));
+  });
+  return ids;
 };
 
 /** Code, headings, images, rendered elements and URLs of a Markdown body. */

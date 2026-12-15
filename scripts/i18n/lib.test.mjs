@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import matter from "gray-matter";
 import { localizeHref, rehypeLocalizeLinks } from "../../src/i18n/links.mjs";
-import { validateBody } from "./markdown.mjs";
+import { headingIds, validateBody } from "./markdown.mjs";
 import {
   applyTranslations,
   englishPostId,
@@ -917,4 +917,36 @@ test("a changed triple-quoted SQL string is still rejected", () => {
   const src = srcWith(block(code("CREATE TABLE t (id INTEGER)")));
   const es = withBody(goodEs, block(code("DROP TABLE t")));
   assert.match(validateTranslation(mdItem, es, src, opts).join(), /code block/);
+});
+
+test("headingIds slugs headings like Astro", () => {
+  assert.deepEqual(
+    headingIds("## Installation\n\n### Empty `modDatetime` changes\n\n## Installation\n\n## Año y más -"),
+    ["installation", "empty-moddatetime-changes", "installation-1", "año-y-más--"]
+  );
+});
+
+test("fragment links in translations point to the translated heading", () => {
+  write("src/content/blog/guide.md", "---\ntitle: Guide\n---\n\n## Setup\n\n## Empty values\n");
+  write("src/content/blog/es/guide.md", '---\ntitle: Guía\ntranslationOf: "guide"\n---\n\n## Configuración\n\n## Valores vacíos\n');
+  write("src/content/blog/other.md", "---\ntitle: Other\n---\n\n## Notes\n");
+  write("src/content/blog/es/other.md", '---\ntitle: Otro\ntranslationOf: "other"\n---\n\n## Notas\n');
+  const link = href => ({ type: "element", tagName: "a", properties: { href }, children: [] });
+  const tree = {
+    type: "root",
+    children: [link("#empty-values"), link("#unknown"), link("/posts/other/#notes"), link("/posts/guide/#setup")],
+  };
+  const sources = { guide: join(root, "src/content/blog/guide.md"), other: join(root, "src/content/blog/other.md") };
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (kind === "post" ? sources[id] : undefined),
+  })()(tree, {
+    path: join(root, "src/content/blog/es/guide.md"),
+    data: { astro: { frontmatter: { translationOf: "guide" } } },
+  });
+  assert.deepEqual(
+    out.children.map(a => a.properties.href),
+    ["#valores-vacíos", "#unknown", "/es/posts/other/#notas", "/es/posts/guide/#configuración"]
+  );
 });

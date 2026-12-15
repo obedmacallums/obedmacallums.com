@@ -20,8 +20,12 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 // English posts that are published (not draft, not scheduled), as postFilter
 // decides, and the tag slugs each locale has a page for: links inside
 // translations only point to localized pages that exist.
+const sources = listSources(root);
+const sourceFiles = new Map(
+  sources.map(s => [`${s.kind}:${s.id}`, `${root}${s.path}`])
+);
 const publishedPosts = new Set(
-  listSources(root)
+  sources
     .filter(
       s =>
         s.kind === "post" &&
@@ -108,6 +112,8 @@ export default defineConfig({
         locales: translatedLocales,
         isPublished: (slug: string) => publishedPosts.has(slug),
         localeTags,
+        englishSource: (kind: string, id: string) =>
+          sourceFiles.get(`${kind}:${id}`),
       }),
     ],
     shikiConfig: {

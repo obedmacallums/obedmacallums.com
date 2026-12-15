@@ -1,7 +1,7 @@
 // Integration tests over the built site. Run after `npm run build`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listSources } from "./lib.mjs";
@@ -431,26 +431,53 @@ const siteLinks = (file, html) => {
 const hasAnchor = (html, id) =>
   html.includes(`id="${id}"`) || html.includes(`name="${id}"`);
 
-test("same-site links resolve, including relative, absolute and #fragment links", () => {
-  const files = readdirSync(DIST, { withFileTypes: true, recursive: true })
+/** The HTML file a site path is served from (relative to dist), or null. */
+const servedFile = path => {
+  const rel = decodeURIComponent(path).replace(/^\//, "");
+  const candidates =
+    rel === "" || rel.endsWith("/")
+      ? [`${rel}index.html`]
+      : [rel, `${rel}/index.html`, `${rel}.html`];
+  return (
+    candidates.find(c => existsSync(join(DIST, c)) && statSync(join(DIST, c)).isFile()) ??
+    null
+  );
+};
+
+const allHtml = () =>
+  readdirSync(DIST, { withFileTypes: true, recursive: true })
     .filter(e => e.isFile() && e.name.endsWith(".html"))
     .map(e => join(e.parentPath ?? e.path, e.name).slice(DIST.length + 1).replace(/\\/g, "/"));
+
+const isLocalePath = path => LOCALES.some(l => path === `/${l}` || path.startsWith(`/${l}/`));
+
+/**
+ * Same-site links (relative, absolute or #fragment) of `files` whose target
+ * `wanted(path)` accepts, that lead to a missing page or a missing anchor.
+ */
+const brokenSiteLinks = (files, wanted) => {
   const problems = [];
   for (const file of files) {
-    const html = read(file);
-    for (const { href, path, hash } of siteLinks(file, html)) {
-      // Links into a locale that the page does not belong to are the
-      // English test's or the locale test's business; check them all here.
-      if (!resolves(path)) {
-        problems.push(`${file}: ${href} (missing page)`);
-        continue;
-      }
-      if (hash) {
-        const target = path.endsWith("/") ? `${path.slice(1)}index.html` : path.slice(1);
-        const targetHtml = existsSync(join(DIST, target)) ? read(target) : "";
-        if (targetHtml && !hasAnchor(targetHtml, hash)) problems.push(`${file}: ${href} (missing #${hash})`);
-      }
+    for (const { href, path, hash } of siteLinks(file, read(file))) {
+      if (!wanted(path)) continue;
+      const target = servedFile(path);
+      if (!target) problems.push(`${file}: ${href} (missing page)`);
+      else if (hash && !/\.html$/.test(target)) continue;
+      else if (hash && !hasAnchor(read(target), hash)) problems.push(`${file}: ${href} (missing #${hash})`);
     }
   }
-  assert.deepEqual(problems, []);
+  return problems;
+};
+
+// Translated pages are checked on links into their locales; links to English
+// pages carry the English source's own URL and anchor, which the English test
+// owns (and the translation workflow skips, so they never hold back translations).
+test("translated pages only link to anchors that exist, including relative and #fragment links", () => {
+  const files = allHtml().filter(f => LOCALES.some(l => f.startsWith(`${l}/`)));
+  assert.deepEqual(brokenSiteLinks(files, isLocalePath), []);
+});
+
+test("English pages only link to anchors that exist, including relative and #fragment links", () => {
+  const files = allHtml().filter(f => !LOCALES.some(l => f.startsWith(`${l}/`)));
+  assert.deepEqual(brokenSiteLinks(files, path => !isLocalePath(path)), []);
 });

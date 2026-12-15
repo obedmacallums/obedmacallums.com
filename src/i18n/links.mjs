@@ -2,9 +2,11 @@
 // reference: a link to another post points to its translation only when that
 // translation is published, otherwise to the English post (never to a 404).
 // Plain JS so astro.config.ts and the node:test suite can both import it.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import rehypeRaw from "rehype-raw";
+import { parseFrontmatter, targetPath } from "../../scripts/i18n/lib.mjs";
+import { headingIds } from "../../scripts/i18n/markdown.mjs";
 
 const LOCALIZED_ROUTES = /^\/(posts|tags|archives|search|about)(\/|$)/;
 
@@ -107,26 +109,69 @@ const walk = (node, visit) => {
  * (English files are left untouched): sanitizes the generated HTML and
  * localizes internal links. `isPublished(slug)` tells whether the English
  * post is published; `localeTags[locale]` lists the tag slugs with a page in
- * that locale (all tags when absent).
+ * that locale (all tags when absent). `englishSource(kind, id)` gives the
+ * English file of a post or page: fragment links (`#heading`) to a
+ * translated page then point to its translated heading, the one in the same
+ * position (validation keeps the headings of a translation in step).
  *
  * @param {{
  *   root: string,
  *   locales: string[],
  *   isPublished?: (slug: string) => boolean,
  *   localeTags?: Record<string, Set<string>>,
+ *   englishSource?: (kind: "post" | "page", id: string) => string | undefined,
  * }} options
  */
-export const rehypeLocalizeLinks =
-  ({ root, locales, isPublished = () => true, localeTags = {} }) =>
-  () =>
-  (tree, file) => {
+export const rehypeLocalizeLinks = ({
+  root,
+  locales,
+  isPublished = () => true,
+  localeTags = {},
+  englishSource = () => undefined,
+}) => {
+  const cache = new Map();
+  const headingsOf = path => {
+    if (!path || !existsSync(path)) return [];
+    const key = `${path}:${statSync(path).mtimeMs}`;
+    if (!cache.has(key)) {
+      cache.set(
+        key,
+        headingIds(parseFrontmatter(readFileSync(path, "utf8")).content)
+      );
+    }
+    return cache.get(key);
+  };
+  /** English heading id → translated heading id, for one page. */
+  const fragmentMap = (kind, id, locale) => {
+    const english = headingsOf(englishSource(kind, id));
+    const translated = headingsOf(join(root, targetPath(kind, id, locale)));
+    if (english.length !== translated.length) return new Map();
+    return new Map(english.map((anchor, i) => [anchor, translated[i]]));
+  };
+  const localizeFragment = (href, map) => {
+    const hash = href.indexOf("#");
+    if (hash === -1) return href;
+    let anchor = href.slice(hash + 1);
+    try {
+      anchor = decodeURIComponent(anchor);
+    } catch {
+      return href;
+    }
+    const translated = map.get(anchor);
+    return translated ? `${href.slice(0, hash)}#${translated}` : href;
+  };
+  return () => (tree, file) => {
     const path = String(file?.path ?? file?.history?.[0] ?? "").replace(
       /\\/g,
       "/"
     );
-    const match = path.match(/\/src\/content\/(?:blog|pages)\/([^/]+)\//);
-    if (!match || !locales.includes(match[1])) return;
-    const locale = match[1];
+    const match = path.match(
+      /\/src\/content\/(blog|pages)\/([^/]+)\/(.+)\.md$/
+    );
+    if (!match || !locales.includes(match[2])) return;
+    const locale = match[2];
+    const kind = match[1] === "blog" ? "post" : "page";
+    const id = file?.data?.astro?.frontmatter?.translationOf ?? match[3];
     // Raw HTML (also what remark plugins such as remark-collapse emit) is
     // parsed into elements first, as the browser would, then sanitized.
     tree = rehypeRaw()(tree, file) ?? tree;
@@ -134,15 +179,31 @@ export const rehypeLocalizeLinks =
     const hasPost = slug =>
       isPublished(slug) &&
       existsSync(join(root, "src/content/blog", locale, `${slug}.md`));
+    const localizeFragmentHref = href => {
+      if (href.startsWith("#")) {
+        return localizeFragment(href, fragmentMap(kind, id, locale));
+      }
+      const target = href.match(
+        new RegExp(`^/${locale}/(?:posts/([^/?#]+)|(about))/?(?:[?#]|$)`)
+      );
+      if (!target || !href.includes("#")) return href;
+      const [targetKind, targetId] = target[1]
+        ? ["post", decodeURIComponent(target[1])]
+        : ["page", target[2]];
+      return localizeFragment(href, fragmentMap(targetKind, targetId, locale));
+    };
     const tags = localeTags[locale];
     const hasTag = tag => !tags || tags.has(tag);
     walk(tree, node => {
       if (node.type === "element" && node.tagName === "a") {
         const href = node.properties?.href;
         if (typeof href === "string") {
-          node.properties.href = localizeHref(href, locale, hasPost, hasTag);
+          node.properties.href = localizeFragmentHref(
+            localizeHref(href, locale, hasPost, hasTag)
+          );
         }
       }
     });
     return tree;
   };
+};
