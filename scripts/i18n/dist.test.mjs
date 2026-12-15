@@ -365,3 +365,92 @@ test("drafts and scheduled posts have no page", () => {
     }
   }
 });
+
+// ---------- listings, pagination labels, link coverage (Codex review 4) ----------
+
+/** dist paths of listing pages: posts/, posts/N/, tags/<t>/, tags/<t>/N/. */
+const listingPaths = prefix => {
+  const out = [];
+  const add = dir => {
+    if (existsSync(join(DIST, prefix, dir, "index.html"))) out.push(`${dir}/`);
+    for (const e of existsSync(join(DIST, prefix, dir))
+      ? readdirSync(join(DIST, prefix, dir), { withFileTypes: true })
+      : []) {
+      if (e.isDirectory() && /^\d+$/.test(e.name)) out.push(`${dir}/${e.name}/`);
+    }
+  };
+  add("posts");
+  for (const e of existsSync(join(DIST, prefix, "tags"))
+    ? readdirSync(join(DIST, prefix, "tags"), { withFileTypes: true })
+    : []) {
+    if (e.isDirectory()) add(`tags/${e.name}`);
+  }
+  return out;
+};
+
+test("listing pages announce the same page in every locale that has it", () => {
+  const all = ["en", ...LOCALES];
+  const prefixOf = l => (l === "en" ? "" : `${l}/`);
+  for (const l of all) {
+    for (const path of listingPaths(prefixOf(l))) {
+      const html = read(`${prefixOf(l)}${path}index.html`);
+      for (const other of all) {
+        const exists = existsSync(join(DIST, prefixOf(other), path, "index.html"));
+        const href = `/${prefixOf(other)}${path}`;
+        assert.equal(
+          new RegExp(`<a [^>]*href="${href}"[^>]*hreflang="${other === "en" ? "en" : other}"`).test(html) ||
+            new RegExp(`<a [^>]*hreflang="${other}"[^>]*href="${href}"`).test(html),
+          exists,
+          `${prefixOf(l)}${path}: switcher link to ${href}`
+        );
+      }
+    }
+  }
+});
+
+test("pagination buttons have descriptive accessible labels", () => {
+  const html = read("posts/index.html");
+  assert.match(html, /aria-label="Next page"/);
+  assert.doesNotMatch(html, /aria-label="Next"/);
+});
+
+/** Every link target of a page, resolved to a site path (with fragment). */
+const siteLinks = (file, html) => {
+  const page = `https://obedmacallums.com/${file.replace(/index\.html$/, "")}`;
+  const links = [];
+  for (const [, raw] of html.matchAll(/<a [^>]*href="([^"]*)"/g)) {
+    const href = raw.replace(/&amp;/g, "&");
+    if (/^(mailto:|tel:|javascript:)/i.test(href) || href === "") continue;
+    const url = new URL(href, page);
+    if (url.origin !== "https://obedmacallums.com") continue;
+    links.push({ href, path: url.pathname, hash: decodeURIComponent(url.hash.slice(1)) });
+  }
+  return links;
+};
+
+const hasAnchor = (html, id) =>
+  html.includes(`id="${id}"`) || html.includes(`name="${id}"`);
+
+test("same-site links resolve, including relative, absolute and #fragment links", () => {
+  const files = readdirSync(DIST, { withFileTypes: true, recursive: true })
+    .filter(e => e.isFile() && e.name.endsWith(".html"))
+    .map(e => join(e.parentPath ?? e.path, e.name).slice(DIST.length + 1).replace(/\\/g, "/"));
+  const problems = [];
+  for (const file of files) {
+    const html = read(file);
+    for (const { href, path, hash } of siteLinks(file, html)) {
+      // Links into a locale that the page does not belong to are the
+      // English test's or the locale test's business; check them all here.
+      if (!resolves(path)) {
+        problems.push(`${file}: ${href} (missing page)`);
+        continue;
+      }
+      if (hash) {
+        const target = path.endsWith("/") ? `${path.slice(1)}index.html` : path.slice(1);
+        const targetHtml = existsSync(join(DIST, target)) ? read(target) : "";
+        if (targetHtml && !hasAnchor(targetHtml, hash)) problems.push(`${file}: ${href} (missing #${hash})`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});

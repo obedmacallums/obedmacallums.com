@@ -10,6 +10,7 @@ import type { CollectionEntry } from "astro:content";
 import { DEFAULT_LOCALE, type Locale } from "@i18n/config";
 import { useTranslations } from "@i18n/ui";
 import { getPostSlug, postPath } from "@utils/i18n/posts";
+import { listingAlternates, taggedPosts } from "@utils/i18n/routes";
 
 export interface Props {
   page: Page<CollectionEntry<"blog">>;
@@ -20,13 +21,20 @@ export interface Props {
 
 const { page, tag, tagName, locale = DEFAULT_LOCALE } = Astro.props;
 const t = useTranslations(locale);
+// The same tag page in every locale where it exists.
+const alternates = await listingAlternates(
+  `/tags/${tag}/`,
+  page.currentPage,
+  taggedPosts(tag)
+);
 ---
 
 <Layout
   title={`${t("tag.title")} ${tagName} | ${t("site.title")}`}
   locale={locale}
+  alternates={alternates}
 >
-  <Header activeNav="tags" locale={locale} />
+  <Header activeNav="tags" locale={locale} alternates={alternates} />
   <Main
     pageTitle={[t("tag.title"), `${tagName}`]}
     titleTransition={tag}

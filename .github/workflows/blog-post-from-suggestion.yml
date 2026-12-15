@@ -214,19 +214,18 @@ jobs:
                ambas listas vacías.
             7. Agrega el título del nuevo post al final de la lista "Current Published Posts"
                de `CLAUDE.md`, con el mismo formato (`• Title`). No cambies nada más de ese archivo.
-            8. Formatea con `npx prettier --write src/content/blog/<slug>.md` y verifica que
-               `npm run build` termine sin errores; si falla, corrige el post.
+            8. Verifica que `npm run build` termine sin errores; si falla, corrige el post.
             9. No modifiques ningún otro archivo del repositorio (lo clonado en
                `/tmp/sources/` no cuenta). No hagas commits, push, ramas ni PRs:
                el workflow se encarga de eso.
-            8. No crees traducciones (`src/content/blog/es/`, `src/content/blog/pt/`):
+            10. No crees traducciones (`src/content/blog/es/`, `src/content/blog/pt/`):
                el workflow de deploy las genera automáticamente al publicar.
           claude_args: |
             --model claude-opus-5-5
             --max-turns 80
             --permission-mode acceptEdits
             --add-dir /tmp/sources
-            --allowedTools "Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npx prettier:*),Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone:*),Bash(python3 scripts/check-post-code.py:*)"
+            --allowedTools "Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone:*),Bash(python3 scripts/check-post-code.py:*)"
             --json-schema '{"type":"object","properties":{"verified":{"type":"array","items":{"type":"string"}},"unverified":{"type":"array","items":{"type":"string"}}},"required":["verified","unverified"],"additionalProperties":false}'
 
       - name: "🔍 Detectar el post creado"
@@ -284,8 +283,7 @@ jobs:
               debe terminar en `OK`.
 
             Corrige directamente en el post cada error que encuentres (código y, si hace
-            falta, el texto que lo explica). Después ejecuta
-            `npx prettier --write ${{ steps.post.outputs.file }}`, vuelve a ejecutar el
+            falta, el texto que lo explica). Después vuelve a ejecutar el
             script de revisión y `npm run build`. No modifiques ningún otro archivo del
             repositorio. No hagas commits, push, ramas ni PRs.
 
@@ -299,7 +297,7 @@ jobs:
             --max-turns 60
             --permission-mode acceptEdits
             --add-dir /tmp/sources
-            --allowedTools "Read,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npx prettier:*),Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone:*),Bash(python3 scripts/check-post-code.py:*)"
+            --allowedTools "Read,Edit,Glob,Grep,WebSearch,WebFetch,Bash(npm run build),Bash(git status:*),Bash(git diff:*),Bash(git clone:*),Bash(python3 scripts/check-post-code.py:*)"
             --json-schema '{"type":"object","properties":{"fixes":{"type":"array","items":{"type":"string"}},"unverified":{"type":"array","items":{"type":"string"}}},"required":["fixes","unverified"],"additionalProperties":false}'
 
       - name: "🔐 Permisos denegados a Claude"
@@ -319,14 +317,11 @@ jobs:
                 end' "$file" || true
           done
 
-      - name: "✅ Verificar formato, código de ejemplo y build"
+      - name: "✅ Verificar código de ejemplo y build"
         if: steps.post.outputs.created == 'true'
         env:
           POST_FILE: ${{ steps.post.outputs.file }}
         run: |
-          # Respaldo por si Claude no alcanzó a formatear el post.
-          npx prettier --write "$POST_FILE" --plugin=prettier-plugin-astro
-          npx prettier --check "$POST_FILE" --plugin=prettier-plugin-astro
           # Si el código de ejemplo no pasa la revisión estática, no se abre el PR.
           python scripts/check-post-code.py "$POST_FILE"
           npm run build
@@ -372,7 +367,7 @@ jobs:
             echo "- Origen: sugerencia del issue #${ISSUE_NUMBER}"
             echo "- \`CLAUDE.md\`: agregado a \"Current Published Posts\""
             echo
-            echo "Formato (Prettier), revisión estática del código (\`scripts/check-post-code.py\`) y \`npm run build\` verificados en el workflow."
+            echo "Revisión estática del código (\`scripts/check-post-code.py\`) y \`npm run build\` verificados en el workflow."
             echo
             echo "## 🧐 Correcciones del revisor técnico"
             echo

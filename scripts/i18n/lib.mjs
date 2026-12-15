@@ -50,11 +50,10 @@ export const sha256 = text =>
 /** Entry id as Astro's glob loader computes it: frontmatter slug, else slugified path. */
 export const englishPostId = (relPath, data) => {
   if (data?.slug) return String(data.slug);
-  return relPath
-    .replace(/\.md$/, "")
-    .split("/")
-    .map(segment => githubSlug(segment))
-    .join("/");
+  const segments = relPath.replace(/\.md$/, "").split("/");
+  // Astro drops a trailing "index": guides/index.md has the id "guides".
+  if (segments.length > 1 && segments.at(-1) === "index") segments.pop();
+  return segments.map(segment => githubSlug(segment)).join("/");
 };
 
 export const targetPath = (kind, id, locale) => {

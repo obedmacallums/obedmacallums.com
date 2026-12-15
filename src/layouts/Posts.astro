@@ -8,9 +8,9 @@ import Card from "@components/Card";
 import type { Page } from "astro";
 import type { CollectionEntry } from "astro:content";
 import { DEFAULT_LOCALE, type Locale } from "@i18n/config";
-import { alternatesFor } from "@i18n/paths";
 import { useTranslations } from "@i18n/ui";
 import { getPostSlug, postPath } from "@utils/i18n/posts";
+import { listedPosts, listingAlternates } from "@utils/i18n/routes";
 
 export interface Props {
   page: Page<CollectionEntry<"blog">>;
@@ -19,8 +19,13 @@ export interface Props {
 
 const { page, locale = DEFAULT_LOCALE } = Astro.props;
 const t = useTranslations(locale);
-// Only the first page is guaranteed to exist in every locale.
-const alternates = page.currentPage === 1 ? alternatesFor("/posts/") : [];
+// The same page of the listing in every locale that has that many pages.
+const alternates = await listingAlternates(
+  "/posts/",
+  page.currentPage,
+  listedPosts,
+  true
+);
 ---
 
 <Layout

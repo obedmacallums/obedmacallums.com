@@ -36,7 +36,9 @@ export const localizeHref = (href, locale, hasPost, hasTag = () => true) => {
     if (/^\d+$/.test(post[1])) return english;
     if (!hasPost(decodeURIComponent(post[1]))) return english;
   }
-  const tag = path.match(/^\/tags\/([^/]+)/);
+  // A tag page exists per locale, its later pages may not: keep those English.
+  if (/^\/tags\/[^/]+\/.+/.test(path)) return english;
+  const tag = path.match(/^\/tags\/([^/]+)\/?$/);
   if (tag && !hasTag(decodeURIComponent(tag[1]))) return english;
   return `${prefix}${path}${rest}`;
 };
