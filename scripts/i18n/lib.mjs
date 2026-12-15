@@ -276,7 +276,8 @@ const validateMarkdown = (
   }
   for (const field of Object.keys(source.data)) {
     if (TRANSLATED_FIELDS.includes(field) || field === "slug") continue;
-    if (stamped && STAMP_KEYS.includes(field)) continue;
+    // Stamping overwrites these, so the source's values are never kept.
+    if (STAMP_KEYS.includes(field)) continue;
     if (normalize(data[field]) !== normalize(source.data[field])) {
       errors.push(`${field} must be copied unchanged from the source`);
     }

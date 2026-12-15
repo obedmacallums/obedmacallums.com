@@ -342,6 +342,12 @@ test("ui json with missing key or changed placeholder is rejected", () => {
   assert.match(validateTranslation(uiItem, missing, enJson, opts).join(), /search\.resultsOne/);
 });
 
+test("stamp-named source fields need not be copied: stamping overwrites them", () => {
+  const source = sourceMd.replace(/^---\n/, "---\ntranslationOf: legacy\n");
+  assert.ok(source.includes("translationOf: legacy"));
+  assert.deepEqual(validateTranslation(mdItem, goodEs, source, opts), []);
+});
+
 test("stampMarkdown appends meta at the end and is idempotent", () => {
   const once = stampMarkdown(goodEs, meta);
   assert.equal(stampMarkdown(once, meta), once);
