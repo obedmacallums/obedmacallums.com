@@ -167,41 +167,54 @@ export const rehypeLocalizeLinks = ({
     }
   };
   /**
-   * English heading id → translated heading id, for one page. Only for a
-   * translation made from the current English source: its headings were
-   * validated against exactly these.
+   * The English and translated headings of one page, and English heading
+   * id → translated heading id when the translation was made from the
+   * current English source (its headings were validated against exactly
+   * these); `map` is null otherwise.
    */
-  const fragmentMap = (kind, id, locale) => {
+  const pageHeadings = (kind, id, locale) => {
     const english = readMarkdown(englishSource(kind, id), false);
     const translated = readMarkdown(
       join(root, targetPath(kind, id, locale)),
       true
     );
-    if (
-      !english ||
-      !translated ||
-      translated.data.sourceHash !== english.hash ||
-      english.headings.length !== translated.headings.length
-    ) {
-      return null;
-    }
-    return new Map(
-      english.headings.map((anchor, i) => [anchor, translated.headings[i]])
-    );
+    const verified =
+      english &&
+      translated &&
+      translated.data.sourceHash === english.hash &&
+      english.headings.length === translated.headings.length;
+    return {
+      english: english?.headings ?? [],
+      translated: translated?.headings ?? [],
+      map: verified
+        ? new Map(
+            english.headings.map((anchor, i) => [
+              anchor,
+              translated.headings[i],
+            ])
+          )
+        : null,
+    };
   };
   /**
-   * `href` (a link with a fragment to the translated page `kind`/`id`)
-   * pointed at the translated heading; when the translation cannot be
-   * matched to its English source, at `englishHref`, the English page whose
-   * anchors the link was written for (kept as is when there is none).
+   * `href`, a link with a fragment to the translated page `kind`/`id`: kept
+   * when the anchor is one of that page's own (e.g. its table of contents),
+   * else pointed at the translated heading that matches the English one,
+   * else, when the translation cannot be matched to its English source, at
+   * `englishHref`, the English page that has the anchor.
    */
   const localizeFragment = (href, kind, id, locale, englishHref) => {
     const hash = href.indexOf("#");
     const anchor = safeDecode(href.slice(hash + 1));
-    const map = fragmentMap(kind, id, locale);
-    if (!map || anchor === null) return englishHref ?? href;
-    const translated = map.get(anchor);
-    return translated ? `${href.slice(0, hash)}#${translated}` : href;
+    if (anchor === null) return href;
+    const headings = pageHeadings(kind, id, locale);
+    if (headings.translated.includes(anchor)) return href;
+    const translated = headings.map?.get(anchor);
+    if (translated) return `${href.slice(0, hash)}#${translated}`;
+    if (!headings.map && englishHref && headings.english.includes(anchor)) {
+      return englishHref;
+    }
+    return href;
   };
   return () => (tree, file) => {
     const path = String(file?.path ?? file?.history?.[0] ?? "").replace(

@@ -439,8 +439,19 @@ const siteLinks = (file, html) => {
   return links;
 };
 
-const hasAnchor = (html, id) =>
-  html.includes(`id="${id}"`) || html.includes(`name="${id}"`);
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decodeEntities = text =>
+  text.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (entity, name) => {
+    if (name[0] === "#") {
+      const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+      return String.fromCodePoint(code);
+    }
+    return ENTITIES[name.toLowerCase()] ?? entity;
+  });
+
+/** Whether the page has an element whose id (or name) is `anchor`. */
+const hasAnchor = (html, anchor) =>
+  [...html.matchAll(/\s(?:id|name)="([^"]*)"/g)].some(m => decodeEntities(m[1]) === anchor);
 
 /** The HTML file a site path is served from (relative to dist), or null. */
 const servedFile = path => {

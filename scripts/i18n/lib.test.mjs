@@ -1029,8 +1029,9 @@ test("fragment links are not mapped without translationOf", () => {
 test("unreadable fragment targets keep the link", () => {
   const plugin = fragmentSetup();
   mkdirSync(join(root, "src/content/pages/es/about.md"), { recursive: true });
+  // Nothing to verify the anchor against: the localized link stays.
   assert.deepEqual(fragmentRun(plugin, ["/about/#intro", "/posts/bad%ZZ/#x", "/tags/bad%ZZ/"]), [
-    "/about/#intro",
+    "/es/about/#intro",
     "/posts/bad%ZZ/#x",
     "/tags/bad%ZZ/",
   ]);
@@ -1131,4 +1132,41 @@ test("fallback to the English page keeps the query", () => {
     fragmentRun(fragmentSetup({ hash: "0".repeat(64) }), ["/posts/guides/setup/?view=full#setup"]),
     ["/posts/guides/setup/?view=full#setup"]
   );
+});
+
+test("YAML escapes inside quoted scalars do not end the string", () => {
+  assert.match(langCheck("yaml", 'message: "Say \\" # hello"', 'message: "Say \\" # hola"'), /code block/);
+  assert.match(langCheck("yaml", "message: 'it''s # hello'", "message: 'it''s # hola'"), /code block/);
+  assert.match(langCheck("yaml", 'message: "a\n  # b"', 'message: "a\n  # c"'), /code block/);
+});
+
+test("JS regex literals and unterminated block comments are code", () => {
+  assert.match(langCheck("js", "const pattern = /[/*]/;\nconst value = 'hello';", "const pattern = /[/*]/;\nconst value = 'hola';"), /code block/);
+  assert.match(langCheck("css", "a { color: red; } /* open\nb { color: blue; }", "a { color: red; } /* open\nb { color: green; }"), /code block/);
+  assert.doesNotMatch(langCheck("js", "const r = a / b; // ratio\nconst s = /x\\/y/g; // path", "const r = a / b; // razón\nconst s = /x\\/y/g; // ruta"), /code block/);
+});
+
+test("every heredoc of a line is text", () => {
+  assert.match(langCheck("bash", "cat <<A <<B\nx\nA\n# hello\nB", "cat <<A <<B\nx\nA\n# hola\nB"), /code block/);
+  assert.match(langCheck("bash", "cat <<\\EOF\n# hello\nEOF", "cat <<\\EOF\n# hola\nEOF"), /code block/);
+});
+
+test("MySQL -- needs a space to start a comment", () => {
+  assert.match(langCheck("mysql", "SELECT 10--2 AS total;", "SELECT 10--3 AS total;"), /code block/);
+  assert.doesNotMatch(langCheck("mysql", "SELECT 1; -- one", "SELECT 1; -- uno"), /code block/);
+});
+
+test("// after an identifier is a comment, not after a URL scheme", () => {
+  assert.doesNotMatch(langCheck("js", "run(x)// note\nx// other", "run(x)// nota\nx// otra"), /code block/);
+  assert.match(langCheck("go", 'u := url(file:///a)\nv := 1', 'u := url(file:///b)\nv := 1'), /code block/);
+});
+
+test("fragment links that exist in the translated page are kept, even when it is stale", () => {
+  const plugin = fragmentSetup({ hash: "0".repeat(64) });
+  assert.deepEqual(fragmentRun(plugin, ["#configuración", "#valores-vacíos", "#setup", "#nowhere"]), [
+    "#configuración",
+    "#valores-vacíos",
+    "/posts/guides/setup/#setup",
+    "#nowhere",
+  ]);
 });

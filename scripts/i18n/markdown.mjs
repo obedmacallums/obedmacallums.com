@@ -243,14 +243,43 @@ const quotesFor = lang => {
 
 const SHELL = new Set(["bash", "sh", "shell", "zsh", "console", "shellsession"]);
 
-/** Whether a line comment marker at `i` starts a comment (not `a#b`, `https://`). */
-const startsComment = (code, i, marker) => {
-  if (marker === "#" && code[i + 1] === "!") return false; // shebang
+/**
+ * Whether a line comment marker at `i` starts a comment: `#` after
+ * whitespace (not `a#b`, not a shebang), `//` but not in `https://`, `--`
+ * (in MySQL only before whitespace).
+ */
+const startsComment = (code, i, marker, { mysql }) => {
+  if (marker === "#" && code[i + 1] === "!") return false;
   const previous = i === 0 ? "\n" : code[i - 1];
-  if (marker === "//") return !/[\w:/\\]/.test(previous);
-  if (marker === "--") return true;
+  if (marker === "//") return !/[:/\\]/.test(previous);
+  if (marker === "--") return !mysql || /^(\s|$)/.test(code.slice(i + 2, i + 3));
   return /\s/.test(previous); // "#", "# "
 };
+
+// Where a `/` starts a JavaScript regex literal rather than a division.
+const REGEX_CONTEXT =
+  /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|in|of|void|delete|throw|new|yield|await|else|do))\s*$/;
+
+/** End of the JS regex literal starting at `i`, or -1 if there is none. */
+const regexEnd = (code, i) => {
+  let inClass = false;
+  for (let j = i + 1; j < code.length; j++) {
+    const ch = code[j];
+    if (ch === "\n") return -1;
+    if (ch === "\\") j++;
+    else if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    else if (ch === "/" && !inClass) {
+      let end = j + 1;
+      while (/[a-z]/i.test(code[end] ?? "")) end++;
+      return end;
+    }
+  }
+  return -1;
+};
+
+// Heredoc starts on a line (`<<EOF`, `<<-EOF`, `<<'EOF'`, `<<"EOF"`, `<<\EOF`), not `<<<`.
+const HEREDOC = /(?<!<)<<(?!<)(-?)\s*(?:\\|(['"]))?([A-Za-z_]\w*)\2?/g;
 
 /**
  * Removes the comments of a language outside its string literals: line
@@ -258,14 +287,16 @@ const startsComment = (code, i, marker) => {
  * pairs). Only what a comment took goes: the comment, the spaces before it
  * on its line, and its line when nothing else is left there; a block
  * comment that spans lines leaves one line break. Everything else (blank
- * lines and spaces inside strings, YAML block scalars, shell heredocs) stays
- * exactly as it is.
+ * lines and spaces inside strings, regex literals, YAML block scalars, shell
+ * heredocs) stays exactly as it is. A block comment that never closes makes
+ * the whole block compare verbatim.
  */
-const stripComments = (code, { markers, blocks, quotes, yaml, shell }) => {
+const stripComments = (code, { markers, blocks, quotes, yaml, shell, jsRegex, mysql }) => {
   let out = "";
   let inString = null; // the closing delimiter while inside a string
   let lostComment = false; // the current line had a comment removed
-  let literal = null; // {indent} of a YAML block scalar, {end, tabs} of a heredoc
+  let blockScalar = null; // {indent} of a YAML block scalar
+  const heredocs = []; // pending heredoc terminators, in order
   let i = 0;
   const lineStart = () => out.lastIndexOf("\n") + 1;
   const removeComment = () => {
@@ -275,45 +306,57 @@ const stripComments = (code, { markers, blocks, quotes, yaml, shell }) => {
   const newline = () => {
     const line = out.slice(lineStart());
     if (!inString && yaml && /(?:^|[:?-])\s*[|>][1-9+-]{0,2}\s*$/.test(line)) {
-      literal = { indent: line.match(/^ */)[0].length };
+      blockScalar = { indent: line.match(/^ */)[0].length };
     }
-    const heredoc = !inString && shell && line.match(/<<(-?)\s*(['"]?)([A-Za-z_]\w*)\2/);
-    if (heredoc) literal = { end: heredoc[3], tabs: heredoc[1] === "-" };
+    if (!inString && shell) {
+      for (const m of line.matchAll(HEREDOC)) heredocs.push({ end: m[3], tabs: m[1] === "-" });
+    }
     if (lostComment && line.trim() === "") out = out.slice(0, lineStart());
     else out += "\n";
     lostComment = false;
   };
+  const copyLine = () => {
+    const nl = code.indexOf("\n", i);
+    const end = nl === -1 ? code.length : nl;
+    const line = code.slice(i, end);
+    out += line + (nl === -1 ? "" : "\n");
+    i = nl === -1 ? code.length : nl + 1;
+    return line;
+  };
   while (i < code.length) {
-    // Lines of a YAML block scalar or a heredoc are text: copied as they are.
-    if (literal && (i === 0 || code[i - 1] === "\n")) {
-      const end = code.indexOf("\n", i) === -1 ? code.length : code.indexOf("\n", i);
-      const line = code.slice(i, end);
-      const inside =
-        literal.end !== undefined
-          ? true
-          : line.trim() === "" || line.match(/^ */)[0].length > literal.indent;
-      if (inside) {
-        if (literal.end !== undefined && (literal.tabs ? line.replace(/^\t+/, "") : line) === literal.end) {
-          literal = null;
-        }
-        out += line;
-        i = end;
-        if (i < code.length) {
-          out += "\n";
-          i++;
-        }
+    const atLineStart = i === 0 || code[i - 1] === "\n";
+    // Heredoc bodies and YAML block scalars are text: copied as they are.
+    if (atLineStart && !inString && heredocs.length) {
+      const line = copyLine();
+      const { end, tabs } = heredocs[0];
+      if ((tabs ? line.replace(/^\t+/, "") : line) === end) heredocs.shift();
+      continue;
+    }
+    if (atLineStart && !inString && blockScalar) {
+      const nl = code.indexOf("\n", i);
+      const line = code.slice(i, nl === -1 ? code.length : nl);
+      if (line.trim() === "" || line.match(/^ */)[0].length > blockScalar.indent) {
+        copyLine();
         continue;
       }
-      literal = null;
+      blockScalar = null;
     }
     const ch = code[i];
     if (inString) {
-      if (ch === "\\" && !yaml) {
+      // Escapes: everywhere but YAML single quotes, where '' is a quote.
+      if (ch === "\\" && !(yaml && inString === "'")) {
         out += code.slice(i, i + 2);
         i += 2;
         continue;
       }
-      if (ch === inString || (ch === "\n" && inString !== "`")) inString = null;
+      if (yaml && inString === "'" && code.startsWith("''", i)) {
+        out += "''";
+        i += 2;
+        continue;
+      }
+      // Strings end at their quote; outside JS template literals and YAML
+      // (whose quoted scalars may span lines) also at the end of the line.
+      if (ch === inString || (ch === "\n" && inString !== "`" && !yaml)) inString = null;
       if (ch === "\n") newline();
       else out += ch;
       i++;
@@ -333,10 +376,19 @@ const stripComments = (code, { markers, blocks, quotes, yaml, shell }) => {
       i++;
       continue;
     }
+    if (jsRegex && ch === "/" && !"/*".includes(code[i + 1]) && REGEX_CONTEXT.test(out)) {
+      const end = regexEnd(code, i);
+      if (end !== -1) {
+        out += code.slice(i, end);
+        i = end;
+        continue;
+      }
+    }
     const block = blocks.find(([open]) => code.startsWith(open, i));
     if (block) {
       const close = code.indexOf(block[1], i + block[0].length);
-      const end = close === -1 ? code.length : close + block[1].length;
+      if (close === -1) return `verbatim\n${code}`;
+      const end = close + block[1].length;
       const spansLines = code.slice(i, end).includes("\n");
       removeComment();
       if (spansLines) {
@@ -346,7 +398,7 @@ const stripComments = (code, { markers, blocks, quotes, yaml, shell }) => {
       i = end;
       continue;
     }
-    const marker = markers.find(m => code.startsWith(m, i) && startsComment(code, i, m));
+    const marker = markers.find(m => code.startsWith(m, i) && startsComment(code, i, m, { mysql }));
     if (marker) {
       const end = code.indexOf("\n", i);
       removeComment();
@@ -372,6 +424,7 @@ const pythonCommand = () => {
     try {
       execFileSync(command, ["-c", "import sys; sys.exit(sys.version_info < (3, 8))"], {
         stdio: "ignore",
+        timeout: 20_000,
       });
       python = command;
       return python;
@@ -421,6 +474,8 @@ export const codeSkeleton = (lang, value) => {
     quotes: quotesFor(lang),
     yaml: YAML.has(lang),
     shell: SHELL.has(lang),
+    jsRegex: JS_LIKE.has(lang),
+    mysql: lang === "mysql",
   });
 };
 
