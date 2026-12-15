@@ -901,3 +901,20 @@ test("a module docstring after leading comments may be translated", () => {
   const es = withBody(goodEs, block('# scripts/summarize.py\n"""Resume el feedback.\n\nUso: python summarize.py\n"""\nimport json'));
   assert.doesNotMatch(validateTranslation(mdItem, es, src, opts).join(), /code block/);
 });
+
+test("a docstring after a triple-quoted SQL string may be translated", () => {
+  const block = code => `\`\`\`python\n${code}\n\`\`\``;
+  const code = doc =>
+    `def setup(db):\n    """Create the table."""\n    db.execute("""\n        CREATE TABLE t (id INTEGER)\n    """)\n\ndef test_insert(db):\n    """${doc}"""\n    db.execute("INSERT INTO t VALUES (1)")`;
+  const src = srcWith(block(code("Test inserting a row.")));
+  const es = withBody(goodEs, block(code("Prueba la inserción de una fila.")));
+  assert.doesNotMatch(validateTranslation(mdItem, es, src, opts).join(), /code block/);
+});
+
+test("a changed triple-quoted SQL string is still rejected", () => {
+  const block = code => `\`\`\`python\n${code}\n\`\`\``;
+  const code = sql => `def setup(db):\n    """Create the table."""\n    db.execute("""\n        ${sql}\n    """)`;
+  const src = srcWith(block(code("CREATE TABLE t (id INTEGER)")));
+  const es = withBody(goodEs, block(code("DROP TABLE t")));
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /code block/);
+});

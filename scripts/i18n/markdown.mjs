@@ -264,15 +264,23 @@ const stripLineComments = (code, markers, quotes) => {
   return out;
 };
 
-/** Python docstrings: a triple-quoted string that opens a block or the file. */
+/**
+ * Python docstrings: a triple-quoted string that starts its own line and
+ * opens a block or the file. Triple-quoted strings are matched in order
+ * from anywhere, so the closing quotes of one (e.g. a SQL string ending in
+ * `""")`) are never mistaken for the opening of the next.
+ */
 const stripDocstrings = code =>
-  code.replace(/^([ \t]*)("""|''')[\s\S]*?\2/gm, (match, indent, _q, offset) => {
+  code.replace(/("""|''')[\s\S]*?\1/g, (match, _q, offset) => {
+    const lineStart = code.lastIndexOf("\n", offset - 1) + 1;
+    const indent = code.slice(lineStart, offset);
+    if (!/^[ \t]*$/.test(indent)) return match;
     // Comment-only lines are not statements: a docstring may follow them.
     const before = code
-      .slice(0, offset)
+      .slice(0, lineStart)
       .replace(/^[ \t]*#.*$/gm, "")
       .replace(/\s+$/, "");
-    return before === "" || before.endsWith(":") ? `${indent}""` : match;
+    return before === "" || before.endsWith(":") ? '""' : match;
   });
 
 /**
