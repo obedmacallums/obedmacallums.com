@@ -1,7 +1,7 @@
 // Integration tests over the built site. Run after `npm run build`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listSources } from "./lib.mjs";
@@ -29,8 +29,19 @@ const htmlFiles = dir =>
     .map(e => join(e.parentPath ?? e.path, e.name).slice(DIST.length + 1).replace(/\\/g, "/"));
 
 /** Whether an internal href resolves to a file of the built site. */
+/** decodeURIComponent, or null for a malformed escape (a broken link). */
+const safeDecode = text => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return null;
+  }
+};
+
 const resolves = href => {
-  const path = decodeURIComponent(href.replace(/[?#].*$/, "")).replace(/^\//, "");
+  const decoded = safeDecode(href.replace(/[?#].*$/, ""));
+  if (decoded === null) return false;
+  const path = decoded.replace(/^\//, "");
   if (path === "" || path.endsWith("/")) return existsSync(join(DIST, path, "index.html"));
   return (
     existsSync(join(DIST, path)) ||
@@ -423,34 +434,93 @@ const siteLinks = (file, html) => {
     if (/^(mailto:|tel:|javascript:)/i.test(href) || href === "") continue;
     const url = new URL(href, page);
     if (url.origin !== "https://obedmacallums.com") continue;
-    links.push({ href, path: url.pathname, hash: decodeURIComponent(url.hash.slice(1)) });
+    links.push({ href, path: url.pathname, hash: url.hash.slice(1) });
   }
   return links;
 };
 
-const hasAnchor = (html, id) =>
-  html.includes(`id="${id}"`) || html.includes(`name="${id}"`);
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decodeEntities = text =>
+  text.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (entity, name) => {
+    if (name[0] === "#") {
+      const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+      return String.fromCodePoint(code);
+    }
+    return ENTITIES[name.toLowerCase()] ?? entity;
+  });
 
-test("same-site links resolve, including relative, absolute and #fragment links", () => {
-  const files = readdirSync(DIST, { withFileTypes: true, recursive: true })
+/** Whether the page has an element whose id (or name) is `anchor`. */
+const hasAnchor = (html, anchor) =>
+  [...html.matchAll(/\s(?:id|name)="([^"]*)"/g)].some(m => decodeEntities(m[1]) === anchor);
+
+/** The HTML file a site path is served from (relative to dist), or null. */
+const servedFile = path => {
+  const decoded = safeDecode(path);
+  if (decoded === null) return null;
+  const rel = decoded.replace(/^\//, "");
+  const candidates =
+    rel === "" || rel.endsWith("/")
+      ? [`${rel}index.html`]
+      : [rel, `${rel}/index.html`, `${rel}.html`];
+  return (
+    candidates.find(c => existsSync(join(DIST, c)) && statSync(join(DIST, c)).isFile()) ??
+    null
+  );
+};
+
+const allHtml = () =>
+  readdirSync(DIST, { withFileTypes: true, recursive: true })
     .filter(e => e.isFile() && e.name.endsWith(".html"))
     .map(e => join(e.parentPath ?? e.path, e.name).slice(DIST.length + 1).replace(/\\/g, "/"));
+
+const isLocalePath = path => LOCALES.some(l => path === `/${l}` || path.startsWith(`/${l}/`));
+
+/**
+ * Same-site links (relative, absolute or #fragment) of `files` whose target
+ * `wanted(path)` accepts, that lead to a missing page or a missing anchor.
+ */
+const brokenSiteLinks = (files, wanted) => {
   const problems = [];
   for (const file of files) {
-    const html = read(file);
-    for (const { href, path, hash } of siteLinks(file, html)) {
-      // Links into a locale that the page does not belong to are the
-      // English test's or the locale test's business; check them all here.
-      if (!resolves(path)) {
+    for (const { href, path, hash } of siteLinks(file, read(file))) {
+      if (!wanted(path)) continue;
+      const target = servedFile(path);
+      if (!target) {
         problems.push(`${file}: ${href} (missing page)`);
         continue;
       }
-      if (hash) {
-        const target = path.endsWith("/") ? `${path.slice(1)}index.html` : path.slice(1);
-        const targetHtml = existsSync(join(DIST, target)) ? read(target) : "";
-        if (targetHtml && !hasAnchor(targetHtml, hash)) problems.push(`${file}: ${href} (missing #${hash})`);
+      if (!hash || !target.endsWith(".html")) continue;
+      const anchor = safeDecode(hash);
+      if (anchor === null) {
+        problems.push(`${file}: ${href} (malformed #${hash})`);
+        continue;
       }
+      if (!hasAnchor(read(target), anchor)) problems.push(`${file}: ${href} (missing #${anchor})`);
     }
   }
-  assert.deepEqual(problems, []);
+  return problems;
+};
+
+const translatedHtml = () => allHtml().filter(f => LOCALES.some(l => f.startsWith(`${l}/`)));
+const englishHtml = () => allHtml().filter(f => !LOCALES.some(l => f.startsWith(`${l}/`)));
+
+// Links into a locale come from translations, the language switcher or
+// hreflang: translation problems, checked in the translation workflow too.
+test("translated pages only link to anchors that exist, including relative and #fragment links", () => {
+  assert.deepEqual(brokenSiteLinks(translatedHtml(), isLocalePath), []);
+});
+
+test("links from English pages into translations resolve", () => {
+  assert.deepEqual(brokenSiteLinks(englishHtml(), isLocalePath), []);
+});
+
+// Links to English pages carry the English source's own URL and anchor:
+// English problems, which the translation workflow skips ("^English pages
+// only link") so they never hold back translations; CI still checks them.
+test("English pages only link to anchors that exist, including relative and #fragment links", () => {
+  assert.deepEqual(brokenSiteLinks(englishHtml(), path => !isLocalePath(path)), []);
+});
+
+test("English pages only link to anchors that exist, as linked from translated pages", () => {
+  assert.deepEqual(brokenSiteLinks(translatedHtml(), path => !isLocalePath(path)), []);
 });

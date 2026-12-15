@@ -15,15 +15,13 @@ else: files outside the listed targets are discarded.
 
 1. Read `CLAUDE.md` first for context about the blog.
 2. Translate into {{LANGUAGE}}: the prose, the `title` and `description`
-   frontmatter values, headings, image alt text, table contents, and the
-   comments inside code blocks.
-3. Do NOT change: code (other than its comments), inline code, shell
-   commands, console output, file names, URLs to other sites, or names of
-   libraries, tools, APIs, functions, classes and options. Keep every code
-   block, with the same language tag, in the same order. Inside code blocks
-   translate only real comments (and Python docstrings); in `text` or
-   unlabelled blocks, only the notes after ` # `. Keep every other
-   character, including indentation, exactly as in the source.
+   frontmatter values, headings, image alt text and table contents.
+3. Do NOT change: code blocks, inline code, shell commands, console output,
+   file names, URLs to other sites, or names of libraries, tools, APIs,
+   functions, classes and options. Copy every code block exactly as in the
+   source, character for character: same language tag, same order, and its
+   comments and docstrings left in English. A translation whose code differs
+   from the source in any way is rejected.
 4. Frontmatter: keep the same fields in the same order. Copy `author`,
    `pubDatetime`, `modDatetime`, `featured`, `draft`, `tags`, `ogImage` and
    `canonicalURL` exactly as in the source. Write `title` and `description`

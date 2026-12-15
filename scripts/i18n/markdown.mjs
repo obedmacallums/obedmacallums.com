@@ -7,8 +7,16 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkRehype from "remark-rehype";
 import rehypeRaw from "rehype-raw";
+import GithubSlugger from "github-slugger";
+import remarkSmartypants from "remark-smartypants";
 
 const markdown = unified().use(remarkParse).use(remarkGfm);
+// What Astro's own Markdown stage does before user plugins (gfm, smartypants).
+const astroMarkdown = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkSmartypants);
+const markdownHast = unified().use(remarkRehype, { allowDangerousHtml: true });
 const toHtml = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeRaw);
@@ -61,6 +69,74 @@ const missingFrom = (a, b) => {
   return missing;
 };
 
+/**
+ * The ids Astro gives the headings of a Markdown body, in order: an explicit
+ * id is kept, otherwise github-slugger over the heading text after
+ * smartypants (as Astro's rehypeHeadingIds does). Headings written as raw
+ * HTML get an id only with `rawHtml`: in translations, whose raw HTML the
+ * rehypeLocalizeLinks plugin parses before Astro assigns ids.
+ */
+export const headingIds = (body, { rawHtml = false } = {}) => {
+  const slugger = new GithubSlugger();
+  const ids = [];
+  const mdast = astroMarkdown.runSync(astroMarkdown.parse(body));
+  walk((rawHtml ? toHtml : markdownHast).runSync(mdast), node => {
+    if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) return;
+    const explicit = node.properties?.id;
+    if (typeof explicit === "string") {
+      ids.push(explicit);
+      return;
+    }
+    ids.push(slugger.slug(textOf(node)));
+  });
+  return ids;
+};
+
+// mdast-util-to-string without image alt text, as mdast-util-toc reads headings.
+const mdastText = node =>
+  typeof node.value === "string" && node.type !== "image"
+    ? node.value
+    : (node.children ?? []).map(mdastText).join("");
+
+/**
+ * remark-toc's anchor for each Markdown heading → the id Astro renders for
+ * that heading in a translation (raw HTML headings included). remark-toc
+ * slugs the Markdown text, raw tags such as <kbd> included; Astro slugs the
+ * rendered text. Headings are paired by their source position.
+ */
+export const tocTargets = body => {
+  const mdast = astroMarkdown.runSync(astroMarkdown.parse(body));
+  const tocSlugger = new GithubSlugger();
+  const tocAt = new Map();
+  walk(mdast, node => {
+    if (node.type === "heading") {
+      tocAt.set(node.position?.start.offset, tocSlugger.slug(mdastText(node)));
+    }
+  });
+  const slugger = new GithubSlugger();
+  const targets = new Map();
+  walk(toHtml.runSync(mdast), node => {
+    if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) return;
+    const explicit = node.properties?.id;
+    const id = typeof explicit === "string" ? explicit : slugger.slug(textOf(node));
+    const anchor = node.position && tocAt.get(node.position.start.offset);
+    if (anchor !== undefined) targets.set(anchor, id);
+  });
+  return targets;
+};
+
+/** Every id and name attribute a Markdown body renders (raw HTML included). */
+export const explicitAnchors = body => {
+  const anchors = new Set();
+  walk(toHtml.runSync(markdown.parse(body)), node => {
+    for (const key of ["id", "name"]) {
+      const value = node.properties?.[key];
+      if (typeof value === "string") anchors.add(value);
+    }
+  });
+  return anchors;
+};
+
 /** Code, headings, images, rendered elements and URLs of a Markdown body. */
 export const analyzeMarkdown = body => {
   const tree = markdown.parse(body);
@@ -75,16 +151,23 @@ export const analyzeMarkdown = body => {
   };
   walk(tree, node => {
     if (node.type === "code") {
-      facts.code.push({ lang: (node.lang ?? "").toLowerCase(), value: node.value });
+      facts.code.push({
+        lang: (node.lang ?? "").toLowerCase(),
+        // The fence line as written: language tag and metadata (title=...).
+        fence: `${node.lang ?? ""} ${node.meta ?? ""}`,
+        value: node.value,
+      });
     } else if (node.type === "inlineCode") facts.inline.push(node.value);
     else if (node.type === "heading") facts.headings.push(node.depth);
     else if (node.type === "text") facts.textLength += node.value.length;
   });
-  // Code that Markdown itself produced; any other <pre>/<code> is raw HTML.
-  const markdownCode = new Set([
-    ...facts.code.map(block => block.value),
-    ...facts.inline,
-  ]);
+  // Every rendered <code>/<pre> text but Markdown inline code (compared on
+  // its own, as a set), recognized by its source position: fenced blocks
+  // match one to one, and raw HTML samples count whatever their text.
+  const inlineCodeAt = new Set();
+  walk(tree, node => {
+    if (node.type === "inlineCode") inlineCodeAt.add(node.position?.start.offset);
+  });
   facts.rawCode = [];
   walk(toHtml.runSync(tree), node => {
     if (node.type === "raw") facts.elements.push({ tag: "#raw", props: [] });
@@ -95,7 +178,7 @@ export const analyzeMarkdown = body => {
       (node.tagName === "pre" && !hasDescendant(node, "code"))
     ) {
       const text = textOf(node).replace(/\n$/, "");
-      if (!markdownCode.has(text)) facts.rawCode.push(text);
+      if (!inlineCodeAt.has(node.position?.start.offset)) facts.rawCode.push(text);
     }
     const properties = node.properties ?? {};
     facts.elements.push({
@@ -104,199 +187,18 @@ export const analyzeMarkdown = body => {
         .map(name => name.toLowerCase())
         .sort(),
     });
-    for (const [name, value] of Object.entries(properties)) {
-      if (URL_PROPS.has(name.toLowerCase())) {
-        for (const url of [value].flat()) {
-          facts.urls.push({ where: `${node.tagName}.${name.toLowerCase()}`, url: String(url).trim() });
-        }
+    // URL attributes of one element in a fixed order: elements keep their
+    // order, their attributes may come in any.
+    const urlProps = Object.entries(properties)
+      .filter(([name]) => URL_PROPS.has(name.toLowerCase()))
+      .sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    for (const [name, value] of urlProps) {
+      for (const url of [value].flat()) {
+        facts.urls.push({ where: `${node.tagName}.${name.toLowerCase()}`, url: String(url).trim() });
       }
     }
   });
   return facts;
-};
-
-// ---------- code ----------
-
-const PYTHON = new Set(["python", "py", "python3"]);
-const HASH_COMMENTS = new Set([
-  ...PYTHON,
-  "bash",
-  "sh",
-  "shell",
-  "zsh",
-  "console",
-  "shellsession",
-  "yaml",
-  "yml",
-  "dockerfile",
-  "docker",
-  "toml",
-  "ini",
-  "conf",
-  "r",
-  "ruby",
-  "rb",
-  "perl",
-  "makefile",
-  "make",
-  "powershell",
-  "ps1",
-  "cmake",
-  "nginx",
-  "properties",
-  "env",
-  "dotenv",
-  "gitignore",
-  "elixir",
-  "nix",
-]);
-const SLASH_COMMENTS = new Set([
-  "js",
-  "javascript",
-  "mjs",
-  "cjs",
-  "jsx",
-  "ts",
-  "typescript",
-  "tsx",
-  "java",
-  "c",
-  "cpp",
-  "c++",
-  "h",
-  "hpp",
-  "cs",
-  "csharp",
-  "go",
-  "rust",
-  "rs",
-  "kotlin",
-  "kt",
-  "swift",
-  "scala",
-  "php",
-  "jsonc",
-  "json5",
-  "groovy",
-  "gradle",
-  "dart",
-  "astro",
-  "proto",
-  "glsl",
-  "wgsl",
-  "solidity",
-  "zig",
-]);
-const DASH_COMMENTS = new Set(["sql", "lua", "haskell", "hs", "postgres", "psql", "plsql", "mysql", "sqlite"]);
-// Plain text (directory trees, output): "  # note" annotations may be
-// translated; everything else must match.
-const TEXT_BLOCKS = new Set(["", "text", "txt", "plain", "plaintext", "tree", "output"]);
-const BLOCK_COMMENTS = new Set([...SLASH_COMMENTS, "css", "scss", "less", "sql"]);
-const MARKUP_COMMENTS = new Set(["html", "xml", "svg", "vue", "svelte", "astro", "markdown", "md", "mdx", "xhtml"]);
-
-// String delimiters per language, so comment markers inside strings stay code.
-const JS_LIKE = new Set(["js", "javascript", "mjs", "cjs", "jsx", "ts", "typescript", "tsx", "astro"]);
-const quotesFor = lang => {
-  if (PYTHON.has(lang)) return { chars: ['"', "'"], triple: true };
-  if (JS_LIKE.has(lang)) return { chars: ['"', "'", "`"], triple: false };
-  if (lang === "rust" || lang === "rs") return { chars: ['"'], triple: false };
-  if (SLASH_COMMENTS.has(lang) || DASH_COMMENTS.has(lang)) {
-    return { chars: ['"', "'"], triple: false };
-  }
-  if (["bash", "sh", "shell", "zsh", "ruby", "rb", "perl", "r", "powershell", "ps1"].includes(lang)) {
-    return { chars: ['"', "'"], triple: false };
-  }
-  return { chars: [], triple: false }; // yaml, ini, text, console...: no string tracking
-};
-
-/**
- * Removes line comments that start with one of `markers` (at line start or
- * after whitespace), skipping anything inside string literals.
- */
-const stripLineComments = (code, markers, quotes) => {
-  let out = "";
-  let inString = null; // the closing delimiter while inside a string
-  let i = 0;
-  while (i < code.length) {
-    const ch = code[i];
-    if (inString) {
-      if (inString.length === 3 && code.startsWith(inString, i)) {
-        out += inString;
-        i += 3;
-        inString = null;
-      } else if (inString.length === 1 && ch === "\\") {
-        out += code.slice(i, i + 2);
-        i += 2;
-      } else {
-        if ((inString.length === 1 && ch === inString) || (ch === "\n" && inString !== "`" && inString.length === 1)) {
-          inString = null;
-        }
-        out += ch;
-        i++;
-      }
-      continue;
-    }
-    const triple = quotes.triple ? ['"""', "'''"].find(q => code.startsWith(q, i)) : undefined;
-    if (triple) {
-      inString = triple;
-      out += triple;
-      i += 3;
-      continue;
-    }
-    if (quotes.chars.includes(ch)) {
-      inString = ch;
-      out += ch;
-      i++;
-      continue;
-    }
-    const atBoundary = i === 0 || /\s/.test(code[i - 1]);
-    const marker =
-      atBoundary &&
-      markers.find(m => code.startsWith(m, i) && !(m === "#" && code[i + 1] === "!"));
-    if (marker) {
-      const end = code.indexOf("\n", i);
-      i = end === -1 ? code.length : end;
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-};
-
-/** Python docstrings: a triple-quoted string that opens a block or the file. */
-const stripDocstrings = code =>
-  code.replace(/^([ \t]*)("""|''')[\s\S]*?\2/gm, (match, indent, _q, offset) => {
-    // Comment-only lines are not statements: a docstring may follow them.
-    const before = code
-      .slice(0, offset)
-      .replace(/^[ \t]*#.*$/gm, "")
-      .replace(/\s+$/, "");
-    return before === "" || before.endsWith(":") ? `${indent}""` : match;
-  });
-
-/**
- * A code block without what translators may translate: comments of its
- * language and Python docstrings. Indentation, strings and every other
- * character must match the source; blocks in unknown languages must match
- * exactly (except blank lines and trailing spaces).
- */
-export const codeSkeleton = (lang, value) => {
-  let code = value.replace(/\r\n/g, "\n");
-  if (PYTHON.has(lang)) code = stripDocstrings(code);
-  if (BLOCK_COMMENTS.has(lang)) code = code.replace(/\/\*[\s\S]*?\*\//g, "");
-  if (MARKUP_COMMENTS.has(lang)) code = code.replace(/<!--[\s\S]*?-->/g, "");
-  const markers = [
-    ...(HASH_COMMENTS.has(lang) ? ["#"] : []),
-    ...(SLASH_COMMENTS.has(lang) ? ["//"] : []),
-    ...(DASH_COMMENTS.has(lang) ? ["--"] : []),
-    ...(TEXT_BLOCKS.has(lang) ? ["# "] : []),
-  ];
-  return stripLineComments(code, markers, quotesFor(lang))
-    .split("\n")
-    .map(line => line.trimEnd())
-    .filter(line => line.trim() !== "")
-    .join("\n");
 };
 
 // ---------- validation ----------
@@ -365,10 +267,12 @@ export const validateBody = (body, sourceBody, locale) => {
   if (!sameShape) {
     errors.add("code blocks differ from the source (count or languages)");
   } else {
+    // Code is never translated: every block, comments included, is the source's.
+    const same = (a, b) => a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
     source.code.forEach((block, i) => {
       const other = translated.code[i];
-      if (codeSkeleton(other.lang, other.value) !== codeSkeleton(block.lang, block.value)) {
-        errors.add(`code block ${i + 1} differs from the source (only comments may change)`);
+      if (other.fence !== block.fence || !same(other.value, block.value)) {
+        errors.add(`code block ${i + 1} differs from the source (code must be copied exactly)`);
       }
     });
   }
@@ -402,17 +306,22 @@ export const validateBody = (body, sourceBody, locale) => {
     }
   }
 
-  // Every link and image keeps its element, attribute and number of uses;
-  // in-page anchors follow translated headings and are not compared.
+  // Every link and image keeps its element, attribute and place in the
+  // sequence of links. In-page anchors too: the build maps them to the
+  // translated headings.
   const keyed = (facts, strip) =>
-    facts.urls
-      .filter(({ url }) => !url.startsWith("#"))
-      .map(({ where, url }) => `${where} ${strip ? stripLocale(url, locale) : url}`);
-  for (const item of missingFrom(keyed(translated, true), keyed(source, false))) {
-    errors.add(`link not in the source: ${item.slice(0, 140)}`);
-  }
-  for (const item of missingFrom(keyed(source, false), keyed(translated, true))) {
-    errors.add(`link dropped from the source: ${item.slice(0, 140)}`);
+    facts.urls.map(({ where, url }) => `${where} ${strip ? stripLocale(url, locale) : url}`);
+  const translatedLinks = keyed(translated, true);
+  const sourceLinks = keyed(source, false);
+  const added = missingFrom(translatedLinks, sourceLinks);
+  const dropped = missingFrom(sourceLinks, translatedLinks);
+  for (const item of added) errors.add(`link not in the source: ${item.slice(0, 140)}`);
+  for (const item of dropped) errors.add(`link dropped from the source: ${item.slice(0, 140)}`);
+  if (!added.length && !dropped.length) {
+    const at = sourceLinks.findIndex((item, i) => item !== translatedLinks[i]);
+    if (at !== -1) {
+      errors.add(`links are in a different order than in the source (at ${sourceLinks[at].slice(0, 120)})`);
+    }
   }
 
   if (

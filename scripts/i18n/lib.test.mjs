@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import matter from "gray-matter";
 import { localizeHref, rehypeLocalizeLinks } from "../../src/i18n/links.mjs";
-import { validateBody } from "./markdown.mjs";
+import { headingIds } from "./markdown.mjs";
 import {
   applyTranslations,
   englishPostId,
@@ -27,6 +27,14 @@ import {
 } from "./lib.mjs";
 
 let root;
+
+const authored = href => ({
+  type: "element",
+  tagName: "a",
+  properties: { href },
+  children: [],
+  position: { start: { line: 1, column: 1, offset: 0 }, end: { line: 1, column: 2, offset: 1 } },
+});
 
 const write = (path, content) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -196,8 +204,7 @@ const goodEs = sourceMd
   .replace("slug: docker-basics\n", "")
   .replace('description: "Learn Docker"', 'description: "Aprende Docker"')
   .replace("Intro.", "Introducción.")
-  .replace("## Table of Contents", "## Tabla de contenidos")
-  .replace("# build the image", "# construir la imagen");
+  .replace("## Table of Contents", "## Tabla de contenidos");
 
 const mdItem = {
   locale: "es",
@@ -595,8 +602,8 @@ const richEs = withBody(
     "",
     "```python",
     'def ping():',
-    '    """Devuelve pong."""',
-    '    return "pong"  # respuesta',
+    '    """Return pong."""',
+    '    return "pong"  # reply',
     "```",
     "",
     "## Uso",
@@ -605,7 +612,8 @@ const richEs = withBody(
   ].join("\n")
 );
 
-test("translated comments and docstrings in code are accepted", () => {
+
+test("the rich translation fixture passes", () => {
   assert.deepEqual(validateTranslation(mdItem, richEs, richSource, opts), []);
 });
 
@@ -649,13 +657,6 @@ test("localizeHref handles nested post ids", () => {
   assert.equal(localizeHref("/posts/2/", "es", has), "/posts/2/");
 });
 
-test("single-quoted docstrings may be translated too", () => {
-  const src = richSource.replace('"""Return pong."""', "'''Return pong.'''");
-  const es = richEs.replace('"""Devuelve pong."""', "'''Devuelve pong.'''");
-  assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
-  const bad = es.replace('return "pong"', 'return "pang"');
-  assert.ok(validateTranslation(mdItem, bad, src, opts).length > 0);
-});
 
 // ---------- third review ----------
 
@@ -696,7 +697,7 @@ test("code checks keep shell options, indentation and data strings", () => {
   for (const [lang, en, es] of cases) {
     const src = codeSource(lang)(en);
     const ok = goodEs
-      .replace(/```bash\n# construir la imagen\ndocker build \.\n```\n/, "")
+      .replace(/```bash\n# build the image\ndocker build \.\n```\n/, "")
       .replace("Introducción.", `Introducción.\n\n\`\`\`${lang}\n${en}\n\`\`\``);
     const bad = ok.replace(en, es);
     assert.deepEqual(validateTranslation(mdItem, ok, src, opts), [], `${lang} unchanged`);
@@ -791,39 +792,6 @@ test("links to translations of unpublished posts stay in English", () => {
   );
 });
 
-// ---------- comments in plain-text blocks (Codex review 4, I3) ----------
-
-const REPO = fileURLToPath(new URL("../..", import.meta.url));
-
-test("translated comments in text and unlabelled blocks are accepted", () => {
-  for (const name of [
-    "gsplat-lidar-gaussian-splats.md",
-    "agent-skills-mcp-python.md",
-    "testing-python-pytest.md",
-  ]) {
-    const body = matter(
-      readFileSync(join(REPO, "src/content/blog", name), "utf8").replace(/\r\n/g, "\n")
-    ).content;
-    // Translate the comments of text/unlabelled blocks only.
-    let fence = null;
-    const translated = body
-      .split("\n")
-      .map(line => {
-        const marker = line.match(/^```(.*)$/);
-        if (marker) {
-          fence = fence === null ? marker[1].trim() : null;
-          return line;
-        }
-        return fence !== null && ["", "text"].includes(fence)
-          ? line.replace(/(\s)# .*$/, "$1# comentario traducido")
-          : line;
-      })
-      .join("\n");
-    assert.notEqual(translated, body, `${name}: fixture changed nothing`);
-    assert.deepEqual(validateBody(translated, body, "es"), [], name);
-  }
-});
-
 test("text blocks still reject changed content outside comments", () => {
   const src = srcWith("```text\ndata/\n├── scan.laz          # point cloud\n```");
   const es = withBody(goodEs, "```text\ndata/\n├── scan.las          # nube de puntos\n```");
@@ -842,28 +810,6 @@ test("raw HTML code samples must match the source", () => {
   assert.ok(validateTranslation(mdItem, changed, src, opts).length > 0);
 });
 
-test("comment markers inside strings are code, not comments", () => {
-  const block = (lang, code) => `\`\`\`${lang}\n${code}\n\`\`\``;
-  const cases = [
-    ["python", 'x = "a # one"', 'x = "a # two"'],
-    ["js", 'const u = "http://a // one";', 'const u = "http://a // two";'],
-    ["bash", "echo 'a # one'", "echo 'a # two'"],
-    ["python", 'q = (\n    """SELECT 1"""\n)', 'q = (\n    """SELECT 2"""\n)'],
-  ];
-  for (const [lang, en, es] of cases) {
-    const src = srcWith(block(lang, en));
-    const bad = withBody(goodEs, block(lang, es));
-    assert.match(validateTranslation(mdItem, bad, src, opts).join(), /code block/, `${lang}: ${es}`);
-  }
-  // A real comment after a string may still be translated.
-  const src = srcWith(block("python", 'x = "a # b"  # the value'));
-  const ok = withBody(goodEs, block("python", 'x = "a # b"  # el valor'));
-  assert.doesNotMatch(validateTranslation(mdItem, ok, src, opts).join(), /code block/);
-  // Docstrings: the first statement of a def may be translated.
-  const doc = srcWith(block("python", 'def f():\n    """Return one."""\n    return 1'));
-  const docEs = withBody(goodEs, block("python", 'def f():\n    """Devuelve uno."""\n    return 1'));
-  assert.doesNotMatch(validateTranslation(mdItem, docEs, doc, opts).join(), /code block/);
-});
 
 test("an HTML image that disappears is rejected", () => {
   const src = srcWith('<img src="/assets/dev.svg" alt="dev">');
@@ -895,9 +841,290 @@ test("englishPostId drops a trailing index like Astro", () => {
   assert.equal(englishPostId("guides/Intro Post.md", {}), "guides/intro-post");
 });
 
-test("a module docstring after leading comments may be translated", () => {
-  const block = code => `\`\`\`python\n${code}\n\`\`\``;
-  const src = srcWith(block('# scripts/summarize.py\n"""Summarize feedback.\n\nUsage: python summarize.py\n"""\nimport json'));
-  const es = withBody(goodEs, block('# scripts/summarize.py\n"""Resume el feedback.\n\nUso: python summarize.py\n"""\nimport json'));
-  assert.doesNotMatch(validateTranslation(mdItem, es, src, opts).join(), /code block/);
+
+
+
+test("headingIds slugs headings like Astro", () => {
+  assert.deepEqual(
+    headingIds("## Installation\n\n### Empty `modDatetime` changes\n\n## Installation\n\n## Año y más -"),
+    ["installation", "empty-moddatetime-changes", "installation-1", "año-y-más--"]
+  );
+});
+
+test("fragment links in translations point to the translated heading", () => {
+  const guide = "---\ntitle: Guide\n---\n\n## Setup\n\n## Empty values\n";
+  const other = "---\ntitle: Other\n---\n\n## Notes\n";
+  write("src/content/blog/guide.md", guide);
+  write("src/content/blog/es/guide.md", `---\ntitle: Guía\ntranslationOf: "guide"\nsourceHash: "${sha256(guide)}"\n---\n\n## Configuración\n\n## Valores vacíos\n`);
+  write("src/content/blog/other.md", other);
+  write("src/content/blog/es/other.md", `---\ntitle: Otro\ntranslationOf: "other"\nsourceHash: "${sha256(other)}"\n---\n\n## Notas\n`);
+  const link = authored;
+  const tree = {
+    type: "root",
+    children: [link("#empty-values"), link("#unknown"), link("/posts/other/#notes"), link("/posts/guide/#setup")],
+  };
+  const sources = { guide: join(root, "src/content/blog/guide.md"), other: join(root, "src/content/blog/other.md") };
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (kind === "post" ? sources[id] : undefined),
+  })()(tree, {
+    path: join(root, "src/content/blog/es/guide.md"),
+    data: { astro: { frontmatter: { translationOf: "guide" } } },
+  });
+  assert.deepEqual(
+    out.children.map(a => a.properties.href),
+    ["#valores-vacíos", "#unknown", "/es/posts/other/#notas", "/es/posts/guide/#configuración"]
+  );
+});
+
+
+
+
+
+
+
+test("headingIds applies smartypants like Astro", () => {
+  assert.deepEqual(headingIds('## Uno -- dos\n\n## "Quoted" words...'), ["uno--dos", "quoted-words"]);
+});
+
+const fragmentSetup = ({ hash } = {}) => {
+  const en = "---\ntitle: Guide\n---\n\n## Setup\n\n## Empty values\n";
+  write("src/content/blog/guides/setup.md", en);
+  write(
+    "src/content/blog/es/guides/setup.md",
+    `---\ntitle: Guía\ntranslationOf: "guides/setup"\nsourceHash: "${hash ?? sha256(en)}"\n---\n\n## Configuración\n\n## Valores vacíos\n`
+  );
+  return rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (kind === "post" && id === "guides/setup" ? join(root, "src/content/blog/guides/setup.md") : undefined),
+  })();
+};
+const fragmentRun = (plugin, hrefs, frontmatter = { translationOf: "guides/setup" }) =>
+  plugin(
+    { type: "root", children: hrefs.map(authored) },
+    { path: join(root, "src/content/blog/es/guides/setup.md"), data: { astro: { frontmatter } } }
+  ).children.map(a => a.properties.href);
+
+test("fragment links map nested slugs", () => {
+  assert.deepEqual(fragmentRun(fragmentSetup(), ["#empty-values", "/posts/guides/setup/#setup"]), [
+    "#valores-vacíos",
+    "/es/posts/guides/setup/#configuración",
+  ]);
+});
+
+test("fragment links into a stale translation lead to the English page", () => {
+  assert.deepEqual(
+    fragmentRun(fragmentSetup({ hash: "0".repeat(64) }), ["#empty-values", "/posts/guides/setup/#setup", "/posts/guides/setup/"]),
+    ["/posts/guides/setup/#empty-values", "/posts/guides/setup/#setup", "/es/posts/guides/setup/"]
+  );
+});
+
+test("fragment links are not mapped without translationOf", () => {
+  assert.deepEqual(fragmentRun(fragmentSetup(), ["#empty-values"], {}), ["#empty-values"]);
+});
+
+test("unreadable fragment targets keep the link", () => {
+  const plugin = fragmentSetup();
+  mkdirSync(join(root, "src/content/pages/es/about.md"), { recursive: true });
+  // Nothing to verify the anchor against: the localized link stays.
+  assert.deepEqual(fragmentRun(plugin, ["/about/#intro", "/posts/bad%ZZ/#x", "/tags/bad%ZZ/"]), [
+    "/es/about/#intro",
+    "/posts/bad%ZZ/#x",
+    "/tags/bad%ZZ/",
+  ]);
+});
+
+test("headingIds counts only Markdown headings, like Astro", () => {
+  assert.deepEqual(headingIds("<h2>Setup</h2>\n\n## Setup\n\n## Use <kbd>Ctrl</kbd>"), ["setup", "use-ctrl"]);
+});
+
+
+
+
+
+const langCheck = (lang, a, b) => {
+  const block = code => `\`\`\`${lang}\n${code}\n\`\`\``;
+  return validateTranslation(mdItem, withBody(goodEs, block(b)), srcWith(block(a)), opts).join();
+};
+
+
+
+
+
+
+
+
+test("raw HTML headings make translated fragment links fall back to English", () => {
+  const en = "---\ntitle: Raw\n---\n\n<h2>Setup</h2>\n\n## Setup\n";
+  write("src/content/blog/raw.md", en);
+  write("src/content/blog/es/raw.md", `---\ntitle: Crudo\ntranslationOf: "raw"\nsourceHash: "${sha256(en)}"\n---\n\n<h2>Inicio</h2>\n\n## Configuración\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "raw" ? join(root, "src/content/blog/raw.md") : undefined),
+  })()(
+    { type: "root", children: [authored("#setup")] },
+    { path: join(root, "src/content/blog/es/raw.md"), data: { astro: { frontmatter: { translationOf: "raw" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "/posts/raw/#setup");
+});
+
+test("fallback to the English page keeps the query", () => {
+  assert.deepEqual(
+    fragmentRun(fragmentSetup({ hash: "0".repeat(64) }), ["/posts/guides/setup/?view=full#setup"]),
+    ["/posts/guides/setup/?view=full#setup"]
+  );
+});
+
+
+
+
+
+
+test("fragment links that exist in the translated page are kept, even when it is stale", () => {
+  const plugin = fragmentSetup({ hash: "0".repeat(64) });
+  assert.deepEqual(fragmentRun(plugin, ["#configuración", "#valores-vacíos", "#setup", "#nowhere"]), [
+    "#configuración",
+    "#valores-vacíos",
+    "/posts/guides/setup/#setup",
+    "#nowhere",
+  ]);
+});
+
+
+
+
+
+
+test("fragment links to explicit ids fall back to English when the stale translation lacks them", () => {
+  const en = '---\ntitle: Setup\n---\n\n## Setup\n\n<span id="install"></span>\n';
+  write("src/content/blog/setup.md", en);
+  write("src/content/blog/es/setup.md", '---\ntitle: Config\ntranslationOf: "setup"\nsourceHash: "stale"\n---\n\n## Configuración\n');
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "setup" ? join(root, "src/content/blog/setup.md") : undefined),
+  })()(
+    { type: "root", children: [authored("/posts/setup/#install")] },
+    { path: join(root, "src/content/blog/es/other.md"), data: { astro: { frontmatter: { translationOf: "other" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "/posts/setup/#install");
+});
+
+test("code blocks must be copied exactly: translated comments and docstrings are rejected", () => {
+  const cases = [
+    ["python", "# build\nx = 1", "# construir\nx = 1"],
+    ["python", 'def f():\n    """Doc."""\n    return 1', 'def f():\n    """Texto."""\n    return 1'],
+    ["js", "const a = 1; // one", "const a = 1; // uno"],
+    ["yaml", "port: 80 # http", "port: 80 # http interno"],
+    ["text", "src/  # sources", "src/  # fuentes"],
+  ];
+  for (const [lang, en, es] of cases) {
+    assert.doesNotMatch(langCheck(lang, en, en), /code block/, `${lang} unchanged`);
+    assert.match(langCheck(lang, en, es), /code block 1 differs/, `${lang}: ${es}`);
+  }
+});
+
+test("authored fragment links follow the heading map; generated TOC links are kept", () => {
+  const en = "---\ntitle: G\n---\n\n## General\n\n## Overview\n";
+  write("src/content/blog/swap.md", en);
+  write("src/content/blog/es/swap.md", `---\ntitle: G\ntranslationOf: "swap"\nsourceHash: "${sha256(en)}"\n---\n\n## Información general\n\n## General\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "swap" ? join(root, "src/content/blog/swap.md") : undefined),
+  })()(
+    { type: "root", children: [authored("#general"), { type: "element", tagName: "a", properties: { href: "#general" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/swap.md"), data: { astro: { frontmatter: { translationOf: "swap" } } } }
+  );
+  assert.deepEqual(out.children.map(a => a.properties.href), ["#información-general", "#general"]);
+});
+
+test("code fences must keep their language tag and metadata", () => {
+  const src = srcWith('```python title="a.py"\nx = 1\n```');
+  assert.match(validateTranslation(mdItem, withBody(goodEs, '```python title="b.py"\nx = 1\n```'), src, opts).join(), /code block 1 differs/);
+  assert.match(validateTranslation(mdItem, withBody(goodEs, '```Python title="a.py"\nx = 1\n```'), src, opts).join(), /code/);
+  assert.doesNotMatch(validateTranslation(mdItem, withBody(goodEs, '```python title="a.py"\nx = 1\n```'), src, opts).join(), /code/);
+});
+
+test("raw HTML code that repeats a fenced sample cannot disappear", () => {
+  const src = srcWith("```python\nx = 1\n```\n\n<pre>x = 1</pre>");
+  assert.match(validateTranslation(mdItem, withBody(goodEs, "```python\nx = 1\n```"), src, opts).join(), /code/);
+});
+
+test("fragment links must match the source", () => {
+  const src = srcWith("See [start](#setup) and [usage](#usage).\n\n## Setup\n\n## Usage");
+  const es = withBody(goodEs, "Ver [inicio](#usage) y [uso](#usage).\n\n## Configuración\n\n## Uso");
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /#setup|#usage|link/);
+  const ok = withBody(goodEs, "Ver [inicio](#setup) y [uso](#usage).\n\n## Configuración\n\n## Uso");
+  assert.deepEqual(validateTranslation(mdItem, ok, src, opts), []);
+});
+
+test("raw HTML code samples count even when inline code repeats their text", () => {
+  const src = srcWith("Use `foo` and `bar`.\n\n<pre><code>foo</code></pre>");
+  const es = withBody(goodEs, "Usa `foo` y `bar`.\n\n<pre><code>bar</code></pre>");
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /code/);
+});
+
+test("generated TOC links point at the ids Astro renders for headings with inline HTML", () => {
+  const en = "---\ntitle: K\n---\n\n## Press <kbd>Enter</kbd>\n";
+  write("src/content/blog/kbd.md", en);
+  write("src/content/blog/es/kbd.md", `---\ntitle: K\ntranslationOf: "kbd"\nsourceHash: "${sha256(en)}"\n---\n\n## Pulsa <kbd>Enter</kbd>\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "kbd" ? join(root, "src/content/blog/kbd.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "#pulsa-kbdenterkbd" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/kbd.md"), data: { astro: { frontmatter: { translationOf: "kbd" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "#pulsa-enter");
+});
+
+test("links keep their order: swapped destinations are rejected", () => {
+  const src = srcWith("See [setup](#setup) and [usage](#usage).\n\n## Setup\n\n## Usage");
+  const es = withBody(goodEs, "Ver [configuración](#usage) y [uso](#setup).\n\n## Configuración\n\n## Uso");
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /order/);
+});
+
+test("relative same-page fragment links are mapped too", () => {
+  assert.deepEqual(fragmentRun(fragmentSetup(), ["./#empty-values", ".#setup"]), ["./#valores-vacíos", ".#configuración"]);
+});
+
+test("TOC links are corrected even when the page also has raw HTML headings", () => {
+  const en = "---\ntitle: K\n---\n\n<h2>Intro</h2>\n\n## Press <kbd>Enter</kbd>\n";
+  write("src/content/blog/kbd2.md", en);
+  write("src/content/blog/es/kbd2.md", `---\ntitle: K\ntranslationOf: "kbd2"\nsourceHash: "${sha256(en)}"\n---\n\n<h2>Intro</h2>\n\n## Pulsa <kbd>Enter</kbd>\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "kbd2" ? join(root, "src/content/blog/kbd2.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "#pulsa-kbdenterkbd" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/kbd2.md"), data: { astro: { frontmatter: { translationOf: "kbd2" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "#pulsa-enter");
+});
+
+test("TOC links use the position mapping before an anchor that merely exists", () => {
+  const en = '---\ntitle: K\n---\n\n<span id="uso-kbdesckbd"></span>\n\n## Use <kbd>Esc</kbd>\n';
+  write("src/content/blog/kbd3.md", en);
+  write("src/content/blog/es/kbd3.md", `---\ntitle: K\ntranslationOf: "kbd3"\nsourceHash: "${sha256(en)}"\n---\n\n<span id="uso-kbdesckbd"></span>\n\n## Uso <kbd>Esc</kbd>\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "kbd3" ? join(root, "src/content/blog/kbd3.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "#uso-kbdesckbd" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/kbd3.md"), data: { astro: { frontmatter: { translationOf: "kbd3" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "#uso-esc");
+});
+
+test("URL attributes of one element may come in any order", () => {
+  const src = srcWith('<video src="/v.mp4" poster="/p.png"></video>');
+  const es = withBody(goodEs, '<video poster="/p.png" src="/v.mp4"></video>');
+  assert.deepEqual(validateTranslation(mdItem, es, src, opts), []);
 });
