@@ -267,7 +267,11 @@ const stripLineComments = (code, markers, quotes) => {
 /** Python docstrings: a triple-quoted string that opens a block or the file. */
 const stripDocstrings = code =>
   code.replace(/^([ \t]*)("""|''')[\s\S]*?\2/gm, (match, indent, _q, offset) => {
-    const before = code.slice(0, offset).replace(/\s+$/, "");
+    // Comment-only lines are not statements: a docstring may follow them.
+    const before = code
+      .slice(0, offset)
+      .replace(/^[ \t]*#.*$/gm, "")
+      .replace(/\s+$/, "");
     return before === "" || before.endsWith(":") ? `${indent}""` : match;
   });
 

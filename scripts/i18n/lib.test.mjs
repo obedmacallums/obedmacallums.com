@@ -894,3 +894,10 @@ test("englishPostId drops a trailing index like Astro", () => {
   assert.equal(englishPostId("index.md", {}), "index");
   assert.equal(englishPostId("guides/Intro Post.md", {}), "guides/intro-post");
 });
+
+test("a module docstring after leading comments may be translated", () => {
+  const block = code => `\`\`\`python\n${code}\n\`\`\``;
+  const src = srcWith(block('# scripts/summarize.py\n"""Summarize feedback.\n\nUsage: python summarize.py\n"""\nimport json'));
+  const es = withBody(goodEs, block('# scripts/summarize.py\n"""Resume el feedback.\n\nUso: python summarize.py\n"""\nimport json'));
+  assert.doesNotMatch(validateTranslation(mdItem, es, src, opts).join(), /code block/);
+});
