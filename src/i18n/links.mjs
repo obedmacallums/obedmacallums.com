@@ -10,7 +10,7 @@ import {
   sha256,
   targetPath,
 } from "../../scripts/i18n/lib.mjs";
-import { headingIds } from "../../scripts/i18n/markdown.mjs";
+import { explicitAnchors, headingIds } from "../../scripts/i18n/markdown.mjs";
 
 const LOCALIZED_ROUTES = /^\/(posts|tags|archives|search|about)(\/|$)/;
 
@@ -159,7 +159,9 @@ export const rehypeLocalizeLinks = ({
       const { data, content } = parseFrontmatter(text);
       // Ids as rendered: translations get ids for raw HTML headings too.
       const headings = headingIds(content, { rawHtml: translated });
-      const value = { data, hash: sha256(text), headings };
+      // Every anchor of the page: heading ids and explicit id/name attributes.
+      const anchors = new Set([...headings, ...explicitAnchors(content)]);
+      const value = { data, hash: sha256(text), headings, anchors };
       cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
       return value;
     } catch {
@@ -184,8 +186,8 @@ export const rehypeLocalizeLinks = ({
       translated.data.sourceHash === english.hash &&
       english.headings.length === translated.headings.length;
     return {
-      english: english?.headings ?? [],
-      translated: translated?.headings ?? [],
+      english: english?.anchors ?? new Set(),
+      translated: translated?.anchors ?? new Set(),
       map: verified
         ? new Map(
             english.headings.map((anchor, i) => [
@@ -208,10 +210,10 @@ export const rehypeLocalizeLinks = ({
     const anchor = safeDecode(href.slice(hash + 1));
     if (anchor === null) return href;
     const headings = pageHeadings(kind, id, locale);
-    if (headings.translated.includes(anchor)) return href;
+    if (headings.translated.has(anchor)) return href;
     const translated = headings.map?.get(anchor);
     if (translated) return `${href.slice(0, hash)}#${translated}`;
-    if (!headings.map && englishHref && headings.english.includes(anchor)) {
+    if (!headings.map && englishHref && headings.english.has(anchor)) {
       return englishHref;
     }
     return href;

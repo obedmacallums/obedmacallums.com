@@ -1170,3 +1170,52 @@ test("fragment links that exist in the translated page are kept, even when it is
     "#nowhere",
   ]);
 });
+
+test("JS comments come from the TypeScript parser", () => {
+  assert.match(langCheck("js", "if (ready) /[//]old/.test(path);", "if (ready) /[//]new/.test(path);"), /code block/);
+  assert.match(langCheck("jsx", "const a = <p>retry//old</p>;", "const a = <p>retry//new</p>;"), /code block/);
+  assert.doesNotMatch(
+    langCheck("tsx", "// note\nconst a = <p>hi</p>; /* why */\nconst b: number = 1; // one", "// nota\nconst a = <p>hi</p>; /* por qué */\nconst b: number = 1; // uno"),
+    /code block/
+  );
+  // Code TypeScript cannot parse must match exactly.
+  assert.match(langCheck("js", "const a = {\n  // note\n  ...\n};", "const a = {\n  // nota\n  ...\n};"), /code block/);
+});
+
+test("YAML comments come from the YAML lexer", () => {
+  assert.match(langCheck("yaml", 'label: !!str "retry # old"', 'label: !!str "retry # new"'), /code block/);
+  assert.match(langCheck("yaml", "anchor: &a plain # x\nref: *a", "anchor: &a plain # y\nref: *b"), /code block/);
+  assert.doesNotMatch(langCheck("yaml", "# top\nkey: value # note\nlist:\n  - a # first", "# arriba\nkey: value # nota\nlist:\n  - a # primero"), /code block/);
+});
+
+test("SQL -- needs a space after it in every dialect", () => {
+  assert.match(langCheck("sql", "SELECT 10--2;", "SELECT 10--3;"), /code block/);
+  assert.doesNotMatch(langCheck("sql", "SELECT 1; -- one", "SELECT 1; -- uno"), /code block/);
+});
+
+test("shell: quoted text and multi-line strings are code; heredocs only outside quotes", () => {
+  assert.doesNotMatch(langCheck("bash", "printf '%s\\n' '<<EOF'\n# note", "printf '%s\\n' '<<EOF'\n# nota"), /code block/);
+  assert.match(langCheck("bash", "cat <<'END-CONFIG'\n# keep\nEND-CONFIG", "cat <<'END-CONFIG'\n# changed\nEND-CONFIG"), /code block/);
+  assert.match(langCheck("bash", 'echo "a\n# b"', 'echo "a\n# c"'), /code block/);
+  assert.match(langCheck("bash", 'echo "$(date "+%F") # old"', 'echo "$(date "+%F") # new"'), /code block/);
+});
+
+test("Dockerfile comments only start lines", () => {
+  assert.match(langCheck("dockerfile", "RUN echo a # b", "RUN echo a # c"), /code block/);
+  assert.doesNotMatch(langCheck("dockerfile", "# base\nFROM python:3.12", "# base en español\nFROM python:3.12"), /code block/);
+});
+
+test("fragment links to explicit ids fall back to English when the stale translation lacks them", () => {
+  const en = '---\ntitle: Setup\n---\n\n## Setup\n\n<span id="install"></span>\n';
+  write("src/content/blog/setup.md", en);
+  write("src/content/blog/es/setup.md", '---\ntitle: Config\ntranslationOf: "setup"\nsourceHash: "stale"\n---\n\n## Configuración\n');
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "setup" ? join(root, "src/content/blog/setup.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "/posts/setup/#install" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/other.md"), data: { astro: { frontmatter: { translationOf: "other" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "/posts/setup/#install");
+});
