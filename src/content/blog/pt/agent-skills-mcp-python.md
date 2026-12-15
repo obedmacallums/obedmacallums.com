@@ -11,76 +11,76 @@ tags:
   - python
   - llm
   - fastapi
-description: "Aprenda a empacotar procedimentos como Agent Skills (SKILL.md mais arquivos de apoio) e servi-los via MCP a partir do Python, ao lado das ferramentas que eles descrevem. Aborda o formato SKILL.md, a convenção de recursos skill:// da extensão MCP Skills (SEP-2640), manifestos com digests e como skills e ferramentas MCP se complementam em um fluxo de trabalho de agente."
+description: "Aprenda a empacotar procedimentos como Agent Skills (SKILL.md mais arquivos de apoio) e a servi-los via MCP a partir do Python, ao lado das ferramentas que eles descrevem. Aborda o formato SKILL.md, a convenção de recursos skill:// da extensão MCP Skills (SEP-2640), manifestos com digests e como skills e ferramentas MCP se complementam em um fluxo de trabalho de agentes."
 translationOf: "agent-skills-mcp-python"
 sourceHash: "b5723597a97f7f4e2fed6b32d539c6065aec412370bfdc5df29b5d83095654a6"
-translatedAt: "2026-12-14T23:10:44.131Z"
+translatedAt: "2026-12-15T10:26:10.688Z"
 ---
 
-Um servidor MCP pode dar a um agente **ferramentas** (tools): funções que ele pode chamar, como "classifique este texto" ou "consulte este banco de dados". Uma ferramenta não diz ao agente _quando_ chamá-la, em que ordem ou o que fazer com o resultado. Esse conhecimento costuma ficar em um prompt de sistema enorme ou na cabeça de alguém. As **Agent Skills** preenchem essa lacuna. Uma skill é uma pasta com instruções, documentos de referência e scripts que o agente carrega só quando precisa deles. Agora que a extensão MCP Skills está finalizada, um servidor pode distribuir suas skills junto com suas ferramentas. Neste artigo, construímos um pequeno servidor MCP em Python que faz as duas coisas: expõe uma ferramenta de classificação de sentimento apoiada em um serviço FastAPI e serve uma skill `feedback-triage` que ensina o agente a usar essa ferramenta do jeito certo.
+Um servidor MCP pode dar **ferramentas** (tools) a um agente: funções que ele pode chamar, como "classifique este texto" ou "consulte este banco de dados". Uma ferramenta não diz ao agente _quando_ chamá-la, em que ordem ou o que fazer com o resultado. Esse conhecimento geralmente fica em um longo system prompt ou na cabeça de alguém. As **Agent Skills** preenchem essa lacuna. Uma skill é uma pasta de instruções, documentos de referência e scripts que o agente carrega apenas quando precisa deles. Agora que a extensão MCP Skills está finalizada, um servidor pode distribuir suas skills junto com suas ferramentas. Neste artigo, construímos um pequeno servidor MCP em Python que faz as duas coisas: expõe uma ferramenta de classificação de sentimento apoiada por um serviço FastAPI e serve uma skill `feedback-triage` que ensina o agente a usar essa ferramenta corretamente.
 
 ## Índice
 
-## Ferramentas vs. Skills: as duas metades de um agente
+## Ferramentas vs. skills: as duas metades de um agente
 
-Os dois conceitos são fáceis de confundir, então aqui está a distinção que vamos usar ao longo do post:
+Os dois conceitos são fáceis de confundir, então aqui está a distinção que usaremos ao longo do post:
 
-| Aspecto               | Ferramenta MCP                               | Agent Skill                                                  |
-| --------------------- | -------------------------------------------- | ------------------------------------------------------------ |
-| O que é               | Uma função chamável com um JSON schema       | Um diretório com um `SKILL.md` e arquivos opcionais          |
-| Responde              | "O que eu posso fazer?"                      | "Como devo fazer esta tarefa, passo a passo?"                |
-| Executada por         | O servidor                                   | O modelo lê e segue (scripts podem ser executados)           |
-| Custo de contexto     | Schema sempre carregado                      | Apenas nome + descrição, até a skill ser ativada             |
-| Muda quando           | A API muda                                   | O procedimento, a política ou o conhecimento de domínio muda |
-| Exemplo               | `classify_sentiment(text)`                   | "Triar feedback de clientes: classificar, agrupar, escalar..." |
+| Aspecto            | Ferramenta MCP                                  | Agent Skill                                                     |
+| ------------------ | ----------------------------------------------- | --------------------------------------------------------------- |
+| O que é            | Uma função chamável com um JSON schema          | Um diretório com um `SKILL.md` e arquivos opcionais             |
+| Responde           | "O que eu posso fazer?"                         | "Como devo fazer esta tarefa, passo a passo?"                   |
+| Executada por      | O servidor                                      | O modelo a lê e a segue (scripts podem ser executados)          |
+| Custo de contexto  | Schema sempre carregado                         | Apenas nome + descrição, até a skill ser ativada                |
+| Muda quando        | A API muda                                      | O procedimento, a política ou o conhecimento do domínio muda    |
+| Exemplo            | `classify_sentiment(text)`                      | "Faça a triagem do feedback de clientes: classifique, agrupe, escale..." |
 
-Uma regra prática útil: **coloque tudo o que é determinístico em uma ferramenta e tudo o que é procedimental em uma skill**. Calcular uma pontuação de sentimento, consultar um banco de dados ou chamar uma API pertencem às ferramentas. "Sempre classifique cada item antes de resumir", "escale qualquer item negativo que mencione cobrança" ou "formate o relatório como este modelo" pertencem a uma skill.
+Uma regra prática útil: **coloque tudo o que é determinístico em uma ferramenta e tudo o que é procedimental em uma skill**. Calcular uma pontuação de sentimento, consultar um banco de dados ou chamar uma API são coisas de ferramentas. "Sempre classifique cada item antes de resumir", "escale qualquer item negativo que mencione cobrança" ou "formate o relatório como este modelo" são coisas de uma skill.
 
-Até pouco tempo atrás, o único lugar padrão para colocar esse texto procedimental era o campo `instructions` do servidor MCP. Ele é uma única string com um limite prático de tamanho, e o agente recebe tudo de uma vez. As skills dão estrutura a esse texto e permitem que o agente o carregue em etapas.
+Até recentemente, o único lugar padrão para colocar esse texto procedimental era o campo `instructions` do servidor MCP. É uma única string com um limite prático de tamanho, e o agente recebe tudo de uma vez. As skills dão estrutura a esse texto e permitem que o agente o carregue em etapas.
 
-## O formato Agent Skills
+## O formato das Agent Skills
 
-Agent Skills é uma especificação aberta (originalmente da Anthropic, hoje mantida pela Agentic AI Foundation junto com o MCP). Uma skill é um diretório com pelo menos um arquivo:
+Agent Skills é uma especificação aberta (originalmente da Anthropic, agora mantida sob a Agentic AI Foundation junto com o MCP). Uma skill é um diretório com pelo menos um arquivo:
 
 ```text
 feedback-triage/
-├── SKILL.md          # Obrigatório: metadados + instruções
-├── references/       # Opcional: documentação carregada sob demanda
+├── SKILL.md          # Required: metadata + instructions
+├── references/       # Optional: documentation loaded on demand
 │   └── RUBRIC.md
-└── scripts/          # Opcional: utilitários executáveis
+└── scripts/          # Optional: executable helpers
     └── summarize.py
 ```
 
-O `SKILL.md` começa com um frontmatter YAML seguido de instruções em Markdown. Apenas dois campos são obrigatórios:
+O `SKILL.md` começa com um frontmatter YAML, seguido de instruções em Markdown. Apenas dois campos são obrigatórios:
 
-- `name`: de 1 a 64 caracteres, apenas letras minúsculas, dígitos e hífens, sem hífens no início, no fim ou consecutivos, e ele **precisa coincidir com o nome do diretório**.
-- `description`: de 1 a 1024 caracteres, dizendo tanto o que a skill faz quanto quando usá-la.
+- `name`: 1–64 caracteres, apenas letras minúsculas, dígitos e hifens, sem hifens no início, no fim ou consecutivos, e ele **deve corresponder ao nome do diretório**.
+- `description`: 1–1024 caracteres, dizendo tanto o que a skill faz quanto quando usá-la.
 
 Os campos opcionais incluem `license`, `compatibility`, um mapa `metadata` de string para string e o experimental `allowed-tools`.
 
-A ideia central é a **revelação progressiva** (progressive disclosure). Um agente carrega skills em três etapas:
+A ideia principal é a **divulgação progressiva** (progressive disclosure). Um agente carrega skills em três etapas:
 
 1. **Metadados** (cerca de 100 tokens): apenas `name` e `description` são carregados na inicialização, para cada skill.
 2. **Instruções**: o corpo completo do `SKILL.md` é carregado quando a skill é ativada. A especificação recomenda mantê-lo abaixo de 500 linhas.
-3. **Recursos**: arquivos em `references/`, `scripts/` ou `assets/` são lidos apenas quando as instruções pedem.
+3. **Recursos**: os arquivos em `references/`, `scripts/` ou `assets/` são lidos apenas quando as instruções pedem.
 
 Assim, você pode oferecer dezenas de skills a um agente e pagar aproximadamente uma frase de contexto por cada uma, até que uma delas seja realmente necessária.
 
-## Como as skills trafegam pelo MCP
+## Como as skills trafegam via MCP
 
-A extensão MCP Skills (`io.modelcontextprotocol/skills`, especificada na SEP-2640, agora **Final**) não inventa uma nova primitiva. Ela mapeia as skills sobre a primitiva já existente de **Resources**:
+A extensão MCP Skills (`io.modelcontextprotocol/skills`, especificada na SEP-2640, agora **Final**) não inventa uma nova primitiva. Ela mapeia as skills sobre a primitiva existente de **Resources**:
 
 - Cada arquivo em um diretório de skill é um recurso MCP, por convenção sob o esquema `skill://`: `skill://<skill-path>/<file-path>`.
-- O ponto de entrada da skill é sempre `skill://<skill-path>/SKILL.md`, e o último segmento de `<skill-path>` precisa ser igual ao `name` da skill. Um prefixo é permitido para organização, por exemplo `skill://acme/support/feedback-triage/SKILL.md`.
+- O ponto de entrada da skill é sempre `skill://<skill-path>/SKILL.md`, e o último segmento de `<skill-path>` deve ser igual ao `name` da skill. Um prefixo é permitido para organização, por exemplo `skill://acme/support/feedback-triage/SKILL.md`.
 - O recurso `SKILL.md` deve usar `mimeType: text/markdown`, com o `name` e a `description` do recurso copiados do frontmatter.
 - Referências relativas dentro de uma skill (`references/RUBRIC.md`) são resolvidas a partir da raiz da skill, exatamente como em um sistema de arquivos.
 
-Além disso, um servidor que **declara** a extensão precisa implementar dois métodos:
+Além disso, um servidor que **declara** a extensão deve implementar dois métodos:
 
 - `skills/list`: enumera as skills, cada uma com seu `frontmatter` literal e um manifesto `resources` completo de entradas `{uri, digest, size}` (digests SHA-256).
-- `skills/get`: retorna a mesma entrada para uma única URI de skill, incluindo skills que não estão listadas.
+- `skills/get`: retorna a mesma entrada para uma única URI de skill, incluindo skills que não são listadas.
 
-Existe também um método opcional `resources/directory/read`, condicionado a uma flag de capacidade `directoryRead`. A declaração fica assim:
+Há também um método opcional `resources/directory/read`, condicionado a uma flag de capacidade `directoryRead`. A declaração fica assim:
 
 ```json
 {
@@ -97,14 +97,14 @@ Existe também um método opcional `resources/directory/read`, condicionado a um
 
 Dois detalhes da especificação importam para quem escreve servidores:
 
-1. **A base é o `resources/read` puro.** Os hosts precisam conseguir carregar uma skill tendo apenas sua URI, por exemplo uma URI que o servidor menciona em suas `instructions`. Um servidor que apenas serve recursos `skill://` já é útil para qualquer host capaz de ler recursos.
-2. **Ler não é ativar.** Um `resources/read` de um `SKILL.md` apenas retorna bytes. O host decide quando uma skill se torna ativa. Ele verifica os digests e o frontmatter e pede aprovação ao usuário quando necessário. O conteúdo das skills é tratado como entrada não confiável.
+1. **A base é o simples `resources/read`.** Os hosts devem ser capazes de carregar uma skill tendo apenas sua URI, por exemplo uma URI que o servidor menciona em suas `instructions`. Um servidor que apenas serve recursos `skill://` já é útil para qualquer host que consiga ler recursos.
+2. **Ler não é ativar.** Um `resources/read` de um `SKILL.md` apenas retorna bytes. O host decide quando uma skill se torna ativa. Ele verifica os digests e o frontmatter e pede a aprovação do usuário quando necessário. O conteúdo da skill é tratado como entrada não confiável.
 
-No restante do post, vamos construir essa base com o SDK estável de Python e depois calcular o manifesto exato que o `skills/list` retorna, de modo que migrar para a extensão completa seja um passo pequeno.
+No restante do post, construiremos essa base com o SDK Python estável e depois calcularemos o manifesto exato que `skills/list` retorna, de modo que migrar para a extensão completa seja um passo pequeno.
 
 ## Configuração do projeto
 
-Vamos reutilizar a API de sentimento de [Serving ML Models in Production with FastAPI + ONNX](/posts/serving-ml-models-fastapi-onnx/). Qualquer serviço HTTP serve, mas um modelo real deixa o exemplo concreto. Inicie-a na porta 8001 para que não entre em conflito com o servidor MCP:
+Vamos reutilizar a API de sentimento de [Serving ML Models in Production with FastAPI + ONNX](/posts/serving-ml-models-fastapi-onnx/). Qualquer serviço HTTP funciona, mas um modelo real torna o exemplo concreto. Inicie-a na porta 8001 para que não entre em conflito com o servidor MCP:
 
 ```bash
 uvicorn main:app --host 127.0.0.1 --port 8001
@@ -125,7 +125,7 @@ feedback-mcp/
             └── summarize.py
 ```
 
-Instale o SDK oficial de MCP para Python (v2), o `httpx` para chamar a API e o PyYAML para interpretar o frontmatter:
+Instale o SDK Python oficial do MCP (v2), o `httpx` para chamar a API e o PyYAML para fazer o parsing do frontmatter:
 
 ```bash
 pip install "mcp>=2.3" httpx pyyaml
@@ -136,7 +136,7 @@ pip install "mcp>=2.3" httpx pyyaml
 A ferramenta é propositalmente enxuta. Ela encaminha o texto para o serviço FastAPI e retorna o resultado:
 
 ```python
-# server.py (parte 1)
+# server.py (part 1)
 import os
 
 import httpx
@@ -155,9 +155,9 @@ mcp = MCPServer(
 
 @mcp.tool()
 async def classify_sentiment(text: str) -> dict:
-    """Classifica o sentimento de um trecho de texto.
+    """Classify the sentiment of one piece of text.
 
-    Retorna um dict com 'label' (POSITIVE ou NEGATIVE) e 'score' (0-1).
+    Returns a dict with 'label' (POSITIVE or NEGATIVE) and 'score' (0-1).
     """
     async with httpx.AsyncClient(timeout=10.0) as client:
         response = await client.post(SENTIMENT_API, json={"text": text})
@@ -165,11 +165,11 @@ async def classify_sentiment(text: str) -> dict:
         return response.json()
 ```
 
-A string `instructions` aponta para a URI da skill. Esse é o caminho de descoberta "ponteiro a partir das instruções do servidor" descrito na especificação. Ele funciona com qualquer host capaz de ler recursos, mesmo um que ainda não implemente `skills/list`. Note também que a docstring da ferramenta não diz nada sobre _quando_ usá-la nem sobre o que fazer com pontuações de baixa confiança. Isso pertence à skill.
+A string `instructions` aponta para a URI da skill. Esse é o caminho de descoberta "ponteiro a partir das instruções do servidor" descrito na especificação. Ele funciona com qualquer host que consiga ler recursos, mesmo um que ainda não implemente `skills/list`. Observe também que a docstring da ferramenta não diz nada sobre _quando_ usá-la ou o que fazer com pontuações de baixa confiança. Isso pertence à skill.
 
 ## Passo 2: escrevendo a skill
 
-O `SKILL.md` contém o procedimento. Seu frontmatter é o que todo agente vê logo de início, então a descrição precisa dizer claramente quando a skill se aplica:
+O `SKILL.md` contém o procedimento. Seu frontmatter é o que todo agente vê de antemão, então a descrição precisa dizer claramente quando a skill se aplica:
 
 ```markdown
 ---
@@ -202,7 +202,7 @@ Follow these steps in order.
 Do not paraphrase urgent items: quote them exactly.
 ```
 
-A rubrica é um arquivo separado. O agente só a lê no passo 2, e as regras de negócio podem mudar sem mexer nas instruções principais:
+A rubrica é um arquivo separado. O agente a lê apenas no passo 2, e as regras de negócio podem mudar sem mexer nas instruções principais:
 
 ```markdown
 # Triage rubric
@@ -223,13 +223,13 @@ A NEGATIVE item is **urgent** if it mentions any of:
 - legal action or regulatory complaints.
 ```
 
-O script auxiliar é Python puro, sem dependências, então roda em qualquer lugar:
+O script auxiliar é Python simples e sem dependências, então roda em qualquer lugar:
 
 ```python
 # skills/feedback-triage/scripts/summarize.py
-"""Resume feedback classificado armazenado como JSON lines.
+"""Summarize classified feedback stored as JSON lines.
 
-Uso: python summarize.py results.jsonl
+Usage: python summarize.py results.jsonl
 """
 import json
 import sys
@@ -258,11 +258,11 @@ if __name__ == "__main__":
     main(sys.argv[1])
 ```
 
-Se um host vai de fato _executar_ um script servido via MCP é decisão do host. A especificação exige aprovação explícita do usuário, por skill, para execução de código no lado do host. É por isso que o passo 4 é uma conveniência para lotes grandes e não o núcleo do procedimento.
+Se um host vai de fato _executar_ um script servido via MCP é uma decisão do host. A especificação exige aprovação explícita do usuário, por skill, para a execução de código no lado do host. É por isso que o passo 4 é uma conveniência para lotes grandes e não o núcleo do procedimento.
 
 ## Passo 3: carregando e validando skills
 
-Em seguida, precisamos de um carregador. Ele lê um diretório de skill, verifica as regras de nomenclatura das Agent Skills e os limites de tamanho da extensão, e lista os arquivos a servir. Mantê-lo em um módulo próprio permite usá-lo tanto no servidor quanto no CI:
+Em seguida, precisamos de um carregador. Ele lê um diretório de skill, verifica as regras de nomenclatura das Agent Skills e os limites de tamanho da extensão, e lista os arquivos a servir. Mantê-lo em um módulo próprio significa que podemos usá-lo a partir do servidor e da CI:
 
 ```python
 # skills_loader.py
@@ -276,8 +276,8 @@ from pathlib import Path
 import yaml
 
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-MAX_FILES = 512                  # limite por skill da extensão Skills
-MAX_TOTAL_BYTES = 16 * 1024 * 1024  # 16 MiB por skill
+MAX_FILES = 512                  # per-skill limit from the Skills extension
+MAX_TOTAL_BYTES = 16 * 1024 * 1024  # 16 MiB per skill
 
 MIME_TYPES = {
     ".md": "text/markdown",
@@ -348,7 +348,7 @@ def load_skill(skill_dir: Path, prefix: str = "") -> Skill:
 
 
 def skill_entry(skill: Skill) -> dict:
-    """Monta a entrada que skills/list e skills/get retornam para esta skill."""
+    """Build the entry that skills/list and skills/get return for this skill."""
     resources = []
     for f in skill.files:
         data = f.path.read_bytes()
@@ -368,9 +368,9 @@ if __name__ == "__main__":
     print(json.dumps({"skills": entries}, indent=2, default=str))
 ```
 
-`skill_entry()` monta exatamente o formato que a especificação define para `skills/list`: a URI do `SKILL.md`, o frontmatter copiado literalmente e um manifesto **completo** no qual cada arquivo aparece uma vez, com um digest `sha256:` calculado sobre seus bytes brutos e seu tamanho em bytes. São os digests que permitem a um host fazer cache dos arquivos e vincular a aprovação do usuário a uma versão específica da skill. Se qualquer arquivo mudar, o manifesto muda e a aprovação precisa ser dada novamente.
+`skill_entry()` constrói exatamente o formato que a especificação define para `skills/list`: a URI do `SKILL.md`, o frontmatter copiado literalmente e um manifesto **completo** em que cada arquivo aparece uma vez com um digest `sha256:` calculado sobre seus bytes brutos e seu tamanho em bytes. Os digests são o que permite a um host fazer cache dos arquivos e vincular a aprovação de um usuário a uma versão específica da skill. Se qualquer arquivo mudar, o manifesto muda e a aprovação precisa ser dada novamente.
 
-Execute-o como uma etapa de validação localmente ou no CI (veja [CI/CD with GitHub Actions](/posts/github-actions-cicd/) para integrar uma etapa como essa a um pipeline):
+Execute-o como um passo de validação localmente ou na CI (veja [CI/CD with GitHub Actions](/posts/github-actions-cicd/) para integrar um passo como este a um pipeline):
 
 ```bash
 python skills_loader.py skills
@@ -415,10 +415,10 @@ Uma skill malformada (nome errado, descrição ausente, pasta grande demais) ago
 
 ## Passo 4: servindo a skill como recursos MCP
 
-Com o carregador pronto, registrar cada arquivo como recurso leva poucas linhas. Usamos o decorador `@mcp.resource` do SDK com `name`, `description` e `mime_type` explícitos, e registramos um recurso estático por arquivo:
+Com o carregador pronto, registrar cada arquivo como um recurso leva poucas linhas. Usamos o decorador `@mcp.resource` do SDK com `name`, `description` e `mime_type` explícitos, e registramos um recurso estático por arquivo:
 
 ```python
-# server.py (parte 2)
+# server.py (part 2)
 from pathlib import Path
 
 from skills_loader import Skill, SkillFile, load_skill
@@ -455,9 +455,9 @@ if __name__ == "__main__":
 
 Algumas decisões de design merecem explicação:
 
-- **Recursos estáticos, não um template de URI.** Um template como `skill://{name}/{path}` precisaria casar caminhos com vários segmentos, e o SDK v2 é mais rigoroso quanto ao casamento de templates e à segurança de caminhos. Registrar cada arquivo explicitamente também significa que o servidor só pode servir arquivos que estão no manifesto, que é a mesma regra que os hosts aplicam do lado deles.
-- **O arquivo é lido a cada requisição.** Se você editar a rubrica, o próximo `resources/read` retorna o novo conteúdo. Em produção, embuta as skills na imagem do contêiner (veja [Understanding Docker Basics](/posts/docker-basics/)) para que os bytes servidos correspondam a uma versão publicada.
-- **Os metadados vêm do frontmatter.** A extensão diz que o `name` e a `description` do recurso `SKILL.md` devem vir do frontmatter. Por isso o carregador o interpreta uma vez e o reutiliza.
+- **Recursos estáticos, não um URI template.** Um template como `skill://{name}/{path}` precisaria corresponder a caminhos com vários segmentos, e o SDK v2 é mais rigoroso quanto à correspondência de templates e à segurança de caminhos. Registrar cada arquivo explicitamente também significa que o servidor só pode servir arquivos que estão no manifesto, que é a mesma regra que os hosts aplicam do lado deles.
+- **O arquivo é lido a cada requisição.** Se você editar a rubrica, o próximo `resources/read` retorna o novo conteúdo. Em produção, inclua as skills na imagem do contêiner (veja [Understanding Docker Basics](/posts/docker-basics/)) para que os bytes servidos correspondam a uma versão publicada.
+- **Os metadados vêm do frontmatter.** A extensão diz que o `name` e a `description` do recurso `SKILL.md` devem vir do frontmatter. É por isso que o carregador faz o parsing uma vez e o reutiliza.
 
 Inicie o servidor:
 
@@ -467,7 +467,7 @@ python server.py
 
 ## Passo 5: testando com um cliente
 
-O `Client` do SDK consegue se conectar ao endpoint Streamable HTTP. O script abaixo faz à mão o que um host de agente faz: descobre a skill, lê o `SKILL.md`, segue sua referência relativa até a rubrica e chama a ferramenta:
+O `Client` do SDK pode se conectar ao endpoint Streamable HTTP. O script abaixo faz manualmente o que um host de agente faz: descobre a skill, lê o `SKILL.md`, segue sua referência relativa até a rubrica e chama a ferramenta:
 
 ```python
 # try_client.py
@@ -491,7 +491,7 @@ async def main() -> None:
         skill = await client.read_resource("skill://feedback-triage/SKILL.md")
         print(skill.contents[0].text[:300], "...")
 
-        # Referências relativas são resolvidas a partir da raiz da skill
+        # Relative references resolve against the skill root
         rubric = await client.read_resource(
             "skill://feedback-triage/references/RUBRIC.md"
         )
@@ -514,33 +514,33 @@ name: feedback-triage
 ...
 ```
 
-Em um agente real, é o modelo que conduz essas chamadas. Na inicialização, ele vê as instruções do servidor e o nome e a descrição da skill. Quando o usuário cola um lote de avaliações, a descrição corresponde e o host carrega o `SKILL.md`. O modelo então chama `classify_sentiment` uma vez por item, lê o `RUBRIC.md` ao chegar ao passo 2 e devolve um relatório no formato que a skill pede. A ferramenta nunca é mal utilizada, e a política de escalonamento é aplicada sempre da mesma forma, porque está escrita em um único lugar versionado.
+Em um agente real, é o modelo que conduz essas chamadas. Na inicialização, ele vê as instruções do servidor e o nome e a descrição da skill. Quando o usuário cola um lote de avaliações, a descrição corresponde e o host carrega o `SKILL.md`. O modelo então chama `classify_sentiment` uma vez por item, lê o `RUBRIC.md` quando chega ao passo 2 e retorna um relatório no formato que a skill pede. A ferramenta nunca é mal utilizada, e a política de escalonamento é aplicada da mesma forma todas as vezes, porque está escrita em um único lugar versionado.
 
 ## Migrando para a extensão Skills completa
 
-O que construímos é a base que a especificação exige que todo host suporte: skills legíveis por URI e anunciadas por meio de `instructions`. Um servidor que adota a extensão por completo acrescenta três coisas:
+O que construímos é a base que a especificação exige que todo host suporte: skills legíveis por URI e anunciadas por meio de `instructions`. Um servidor que adota totalmente a extensão acrescenta três coisas:
 
 1. Declara `io.modelcontextprotocol/skills` em suas capacidades, ao lado de `resources`.
-2. Responde a `skills/list` com entradas como as que `skill_entry()` monta, mais os campos de cache da listagem `ttlMs` e `cacheScope` na versão de protocolo `2026-07-28` e posteriores.
-3. Responde a `skills/get` para qualquer URI de skill que sirva e retorna `-32602` (Invalid params) para as desconhecidas.
+2. Responde a `skills/list` com entradas como as que `skill_entry()` constrói, mais os campos de cache da lista `ttlMs` e `cacheScope` na versão de protocolo `2026-07-28` e posteriores.
+3. Responde a `skills/get` para qualquer URI de skill que serve e retorna `-32602` (Invalid params) para as desconhecidas.
 
-Todo SDK oficial precisava de uma implementação de referência antes que a SEP pudesse ser aceita. A implementação em Python foi incorporada ao branch principal do SDK em outubro de 2026, depois do lançamento da versão 2.3.0, e se conecta ao parâmetro `extensions=` do `MCPServer`. Sua API ainda pode mudar antes de sair em uma versão estável, então confira as notas de lançamento do SDK antes de depender dela. A pasta da skill e a lógica do manifesto acima continuam iguais de qualquer forma. O utilitário do SDK assume a declaração e os dois métodos.
+Todos os SDKs oficiais precisavam de uma implementação de referência antes que a SEP pudesse ser aceita. A implementação em Python foi incorporada ao branch principal do SDK em outubro de 2026, depois da versão 2.3.0, e se conecta ao parâmetro `extensions=` do `MCPServer`. Sua API ainda pode mudar antes de chegar a uma versão estável, então confira as notas de versão do SDK antes de depender dela. A pasta da skill e a lógica do manifesto acima continuam iguais de qualquer forma. O helper do SDK assume a declaração e os dois métodos.
 
-Do lado dos hosts, o Microsoft Agent Framework para Python, o Claude Code e outros clientes já carregam skills do sistema de arquivos nas mesmas três etapas. O suporte a skills servidas via MCP aparece na matriz de suporte de clientes MCP.
+Do lado do host, o Microsoft Agent Framework para Python, o Claude Code e outros clientes já carregam skills do sistema de arquivos nas mesmas três etapas. O suporte a skills servidas via MCP está listado na matriz de suporte de clientes MCP.
 
 ## Diretrizes de design
 
-Algumas lições que valem seja qual for a versão do SDK que você usa:
+Algumas lições que valem qualquer que seja a versão do SDK que você usa:
 
-- **Escreva a descrição pensando no roteamento.** O agente decide se carrega uma skill apenas pelo nome e pela descrição. Nomeie a tarefa, as entradas e as frases que a disparam ("reviews, support tickets, survey answers").
+- **Escreva a descrição pensando no roteamento.** O agente decide se carrega uma skill apenas pelo nome e pela descrição. Nomeie a tarefa, as entradas e as frases-gatilho ("reviews, support tickets, survey answers").
 - **Mantenha o `SKILL.md` curto e empurre os detalhes para baixo.** Procedimentos vão no `SKILL.md`; tabelas, políticas e exemplos longos vão em `references/`. O agente só paga por um arquivo de referência quando o lê.
-- **Faça ferramentas sem graça e skills opinativas.** `classify_sentiment` não sabe nada sobre limiares ou escalonamento, então outra skill (por exemplo, "relatório semanal de NPS") pode reutilizá-la com regras diferentes.
+- **Faça ferramentas simples e skills opinativas.** `classify_sentiment` não sabe nada sobre limiares ou escalonamento, então outra skill (por exemplo, "relatório semanal de NPS") pode reutilizá-la com regras diferentes.
 - **Versione as skills junto com o servidor.** Distribuir ambos a partir do mesmo repositório resolve o problema de "distribuição fragmentada" que motivou a extensão: quem instala o servidor recebe as instruções correspondentes.
-- **Assuma que as skills não são confiáveis do lado do host.** Como autor de servidor, não conte com `allowed-tools` nem com scripts sendo executados automaticamente. Os hosts precisam perguntar ao usuário antes de conceder isso, e alguns hosts não carregam skills cujos recursos são `"dynamic"` (sem digests). Arquivos estáticos com digests estáveis são a opção mais portátil.
+- **Presuma que as skills não são confiáveis do lado do host.** Como autor de servidor, não conte com `allowed-tools` nem com scripts sendo executados automaticamente. Os hosts devem perguntar ao usuário antes de conceder isso, e alguns hosts não carregam skills cujos recursos são `"dynamic"` (sem digests). Arquivos estáticos com digests estáveis são a opção mais portátil.
 
 ## Conclusão
 
-Ferramentas MCP e Agent Skills resolvem dois problemas diferentes. As ferramentas dão capacidades a um agente. As skills dão a ele o procedimento para usá-las, carregado em etapas para que a janela de contexto continue pequena. Com a extensão MCP Skills, ambas podem vir do mesmo servidor, versionadas juntas. Neste post, escrevemos uma skill `feedback-triage` com uma rubrica e um script auxiliar, a validamos contra as regras de nomenclatura das Agent Skills e os limites da extensão, montamos o manifesto exato de `skills/list` com digests SHA-256 e servimos cada arquivo como um recurso `skill://` ao lado de uma ferramenta apoiada em FastAPI, usando o SDK estável de Python.
+Ferramentas MCP e Agent Skills resolvem dois problemas diferentes. As ferramentas dão capacidades a um agente. As skills dão a ele o procedimento para usá-las, carregado em etapas para que a janela de contexto continue pequena. Com a extensão MCP Skills, ambas podem vir do mesmo servidor, versionadas juntas. Neste post, escrevemos uma skill `feedback-triage` com uma rubrica e um script auxiliar, a validamos contra as regras de nomenclatura das Agent Skills e os limites da extensão, construímos o manifesto exato de `skills/list` com digests SHA-256 e servimos cada arquivo como um recurso `skill://` ao lado de uma ferramenta apoiada por FastAPI usando o SDK Python estável.
 
 A partir daqui, os próximos passos naturais são migrar para a extensão de skills nativa do SDK assim que ela chegar a uma versão estável, adicionar mais skills que reutilizem as mesmas ferramentas e testar suas skills executando um agente contra um conjunto fixo de entradas, como você faria com qualquer outra parte de uma API.
 
@@ -549,8 +549,8 @@ A partir daqui, os próximos passos naturais são migrar para a extensão de ski
 - [Agent Skills Specification](https://agentskills.io/specification)
 - [SEP-2640: Skills Extension](https://modelcontextprotocol.io/seps/2640-skills-extension.md)
 - [MCP Skills Extension Overview](https://modelcontextprotocol.io/extensions/skills/overview)
-- [Repositório ext-skills](https://github.com/modelcontextprotocol/ext-skills)
+- [ext-skills repository](https://github.com/modelcontextprotocol/ext-skills)
 - [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)
-- [PR #3485 da extensão de skills do SDK de Python](https://github.com/modelcontextprotocol/python-sdk/pull/3485)
+- [Python SDK skills extension PR #3485](https://github.com/modelcontextprotocol/python-sdk/pull/3485)
 - [Agent Skills for Python is now released (Microsoft Agent Framework)](https://devblogs.microsoft.com/agent-framework/agent-skills-for-python-is-now-released/)
 - [Scaling AI agents with open standards: MCP and the AAIF (Google Open Source Blog)](https://opensource.googleblog.com/2026/11/scaling-ai-agents-open-standards-mcp-aaif.html)

@@ -11,25 +11,25 @@ tags:
   - cicd
   - devops
   - github
-description: "Construa um pipeline de implantação de ponta a ponta para um serviço FastAPI. Containerize a aplicação com um Dockerfile enxuto, escreva manifestos do Kubernetes prontos para produção com health probes, limites de recursos e ConfigMaps, e automatize os testes, a publicação de imagens no GitHub Container Registry e os rolling updates com GitHub Actions."
+description: "Construa um pipeline de implantação de ponta a ponta para um serviço FastAPI. Containerize a aplicação com um Dockerfile enxuto, escreva manifests do Kubernetes prontos para produção com health probes, limites de recursos e ConfigMaps, e automatize os testes, a publicação de imagens no GitHub Container Registry e os rolling updates com GitHub Actions."
 translationOf: "fastapi-kubernetes-github-actions"
 sourceHash: "2b0214a60cf71e254487c2ff8530404af12fc86260eb81bc5ed0cc6986ba8d58"
-translatedAt: "2026-12-14T18:34:10.316Z"
+translatedAt: "2026-12-15T10:26:10.688Z"
 ---
 
-Escrever um serviço FastAPI é a parte fácil. Fazer com que cada commit na `main` seja testado, empacotado em uma imagem imutável e implantado em um cluster Kubernetes sem tempo de inatividade é onde a maioria dos projetos começa a acumular scripts de shell e conhecimento que só existe na cabeça de algumas pessoas. Neste artigo, construímos esse caminho de ponta a ponta: uma pequena aplicação **FastAPI**, uma imagem **Docker**, um conjunto de manifestos do **Kubernetes** com health probes e limites de recursos, e um pipeline do **GitHub Actions** que testa, constrói, publica e implanta cada mudança automaticamente.
+Escrever um serviço FastAPI é a parte fácil. Fazer com que cada commit na `main` seja testado, empacotado em uma imagem imutável e implantado em um cluster Kubernetes sem downtime é onde a maioria dos projetos começa a acumular scripts de shell e conhecimento tribal. Neste artigo, construímos esse caminho de ponta a ponta: uma pequena aplicação **FastAPI**, uma imagem **Docker**, um conjunto de manifests do **Kubernetes** com health probes e limites de recursos, e um pipeline do **GitHub Actions** que testa, constrói, publica e implanta cada mudança automaticamente.
 
 ## Índice
 
 ## O que vamos construir
 
-Os artigos anteriores deste blog abordaram cada peça separadamente: [os fundamentos do FastAPI](/pt/posts/introduction-to-fastapi/), [os conceitos básicos do Kubernetes](/pt/posts/introduction-to-kubernetes/), [os workflows do GitHub Actions](/pt/posts/github-actions-cicd/) e [a orquestração local com Docker Compose](/pt/posts/docker-compose-guide/). Aqui, nós as conectamos em um único pipeline de entrega:
+Os posts anteriores deste blog abordaram cada peça isoladamente: [o básico do FastAPI](/posts/introduction-to-fastapi/), [os conceitos fundamentais do Kubernetes](/posts/introduction-to-kubernetes/), [workflows do GitHub Actions](/posts/github-actions-cicd/) e [orquestração local com Docker Compose](/posts/docker-compose-guide/). Aqui nós os conectamos em um único pipeline de entrega:
 
-1. Uma pessoa desenvolvedora faz push na `main` (ou abre um pull request).
+1. Um desenvolvedor faz push para a `main` (ou abre um pull request).
 2. O GitHub Actions executa a suíte de testes com `pytest`.
 3. Se os testes passarem na `main`, o workflow constrói uma imagem Docker e a publica no **GitHub Container Registry (GHCR)**, com a tag do SHA do commit.
-4. O workflow atualiza o Deployment do Kubernetes para essa imagem exata e espera o rollout terminar.
-5. O Kubernetes faz um rolling update e só envia tráfego para os novos Pods quando a readiness probe deles passa.
+4. O workflow atualiza o Deployment do Kubernetes para exatamente essa imagem e espera o rollout terminar.
+5. O Kubernetes realiza um rolling update, enviando tráfego para os novos Pods somente depois que a readiness probe deles passar.
 
 A estrutura final do repositório fica assim:
 
@@ -56,7 +56,7 @@ fastapi-k8s-demo/
 
 ## A aplicação FastAPI
 
-A aplicação é pequena de propósito, mas inclui as duas coisas de que o Kubernetes precisa em qualquer serviço: um endpoint de **liveness** ("o processo está vivo?") e um de **readiness** ("ele pode receber tráfego agora?"). Ela também lê sua configuração de variáveis de ambiente, para que a mesma imagem possa rodar em qualquer ambiente.
+A aplicação é intencionalmente pequena, mas inclui as duas coisas que o Kubernetes precisa de qualquer serviço: um endpoint de **liveness** ("o processo está vivo?") e um endpoint de **readiness** ("ele pode aceitar tráfego agora?"). Ela também lê sua configuração a partir de variáveis de ambiente, para que a mesma imagem possa rodar em qualquer ambiente.
 
 ```python
 # app/main.py
@@ -83,16 +83,16 @@ def root():
 
 @app.get("/healthz")
 def healthz():
-    """Liveness probe: o processo está ativo e o event loop responde."""
+    """Liveness probe: the process is up and the event loop responds."""
     return {"status": "ok"}
 
 
 @app.get("/readyz")
 def readyz():
-    """Readiness probe: as dependências (banco, cache, modelos) estão prontas.
+    """Readiness probe: dependencies (DB, cache, models) are ready.
 
-    Em um serviço real, verifique suas conexões aqui e retorne um 503
-    quando a aplicação ainda não puder atender requisições.
+    In a real service, check your connections here and return a 503
+    when the app cannot serve requests yet.
     """
     return {"status": "ready"}
 
@@ -102,11 +102,11 @@ def create_item(item: Item):
     return {"name": item.name, "price_with_tax": round(item.price * 1.19, 2)}
 ```
 
-Manter liveness e readiness separados faz diferença. Se o banco de dados cair, você quer que a readiness probe falhe para que o Kubernetes pare de enviar tráfego ao Pod, mas **não** quer que a liveness probe falhe, porque reiniciar o container não consertaria o banco de dados.
+Manter liveness e readiness separados é importante. Se o banco de dados cair, você quer que a readiness probe falhe para que o Kubernetes pare de rotear tráfego para o Pod, mas **não** quer que a liveness probe falhe, porque reiniciar o container não consertaria o banco de dados.
 
 ### Dependências
 
-Separe as dependências de execução das de desenvolvimento para que a imagem de produção continue pequena:
+Separe as dependências de runtime e de desenvolvimento para que a imagem de produção continue pequena:
 
 ```bash
 # requirements.txt
@@ -125,7 +125,7 @@ O `httpx` é exigido pelo `TestClient` do FastAPI.
 
 ### Testes
 
-O pipeline vai se recusar a implantar qualquer coisa que não passe nestes testes:
+O pipeline vai se recusar a implantar qualquer coisa que falhe nestes testes:
 
 ```python
 # tests/test_main.py
@@ -153,7 +153,7 @@ def test_create_item():
     assert response.json() == {"name": "sensor", "price_with_tax": 119.0}
 ```
 
-Execute-os localmente antes de continuar:
+Execute-os localmente antes de seguir em frente:
 
 ```bash
 pip install -r requirements-dev.txt
@@ -163,7 +163,7 @@ uvicorn app.main:app --reload
 
 ## Containerizando o serviço
 
-Um bom Dockerfile para Kubernetes tem três propriedades: é pequeno, roda com um usuário sem privilégios de root e inicia o servidor diretamente (para que sinais como `SIGTERM` cheguem ao Uvicorn e ele possa encerrar de forma graciosa durante os rolling updates).
+Um bom Dockerfile para Kubernetes tem três propriedades: é pequeno, roda como um usuário não root e inicia o servidor diretamente (para que sinais como `SIGTERM` cheguem ao Uvicorn e ele possa encerrar de forma graciosa durante os rolling updates).
 
 ```dockerfile
 # Dockerfile
@@ -175,14 +175,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Instalar primeiro as dependências para aproveitar o cache de camadas
+# Install dependencies first to take advantage of layer caching
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Copiar o código da aplicação
+# Copy the application code
 COPY app ./app
 
-# Criar um usuário sem privilégios e trocar para ele
+# Create and switch to an unprivileged user
 RUN useradd --create-home --uid 10001 appuser
 USER 10001
 
@@ -193,8 +193,8 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 Algumas escolhas deliberadas:
 
-- **Um processo Uvicorn por container.** No Kubernetes, o escalonamento horizontal é feito adicionando Pods, não adicionando workers dentro de um container. Isso mantém o uso de memória previsível e dá sentido aos limites de recursos.
-- **`CMD` na forma exec.** Usar a forma de array JSON faz o Uvicorn rodar como PID 1 e receber os sinais de término diretamente.
+- **Um processo Uvicorn por container.** No Kubernetes, a escala horizontal é feita adicionando Pods, não adicionando workers dentro de um container. Isso mantém o uso de memória previsível e torna os limites de recursos significativos.
+- **`CMD` na forma exec.** Usar a forma de array JSON significa que o Uvicorn roda como PID 1 e recebe os sinais de término diretamente.
 - **`USER` numérico.** Usar um UID permite que o Kubernetes verifique a configuração de segurança `runAsNonRoot` que vamos adicionar mais adiante.
 
 Adicione um `.dockerignore` para que testes, histórico do Git e ambientes virtuais locais nunca acabem dentro da imagem:
@@ -218,9 +218,9 @@ docker run --rm -p 8000:8000 -e GREETING=Hola fastapi-k8s-demo:local
 curl http://localhost:8000/
 ```
 
-## Escrevendo os manifestos do Kubernetes
+## Escrevendo os manifests do Kubernetes
 
-Vamos manter os manifestos como YAML puro no diretório `k8s/`. Ferramentas como Helm ou Kustomize valem a pena mais adiante, mas manifestos puros deixam cada peça visível.
+Vamos manter os manifests como YAML puro no diretório `k8s/`. Ferramentas como Helm ou Kustomize valem a pena ser adotadas mais tarde, mas manifests puros deixam cada peça em movimento visível.
 
 ### Namespace
 
@@ -249,11 +249,11 @@ data:
   GREETING: "Hello"
 ```
 
-Para valores sensíveis (senhas de banco de dados, API keys), use um `Secret` e referencie-o da mesma forma com `secretRef`.
+Para valores sensíveis (senhas de banco de dados, chaves de API), use um `Secret` e referencie-o da mesma forma com `secretRef`.
 
 ### Deployment
 
-É no Deployment que está a maior parte do que deixa o serviço pronto para produção:
+O Deployment é onde fica a maior parte da preparação para produção:
 
 ```yaml
 # k8s/deployment.yaml
@@ -321,16 +321,16 @@ spec:
 
 O que cada bloco faz:
 
-- **`strategy.rollingUpdate`**: com `maxUnavailable: 0` e `maxSurge: 1`, o Kubernetes cria um Pod novo, espera que ele fique pronto e só então encerra um antigo. A capacidade nunca cai abaixo de três réplicas durante uma implantação.
-- **`readinessProbe`**: um Pod só é adicionado aos endpoints do Service depois que `/readyz` retorna um status de sucesso. É isso que torna o rolling update livre de tempo de inatividade.
+- **`strategy.rollingUpdate`**: com `maxUnavailable: 0` e `maxSurge: 1`, o Kubernetes cria um novo Pod, espera que ele fique pronto e só então encerra um antigo. A capacidade nunca cai abaixo de três réplicas durante um deploy.
+- **`readinessProbe`**: um Pod só é adicionado aos endpoints do Service depois que `/readyz` retorna um status de sucesso. É isso que torna o rolling update livre de downtime.
 - **`livenessProbe`**: se `/healthz` falhar três vezes seguidas, o kubelet reinicia o container.
-- **`resources`**: os requests dizem ao scheduler quanta capacidade reservar; o limite de memória protege o nó de um processo descontrolado. Não definir limite de CPU evita o throttling de CPU, uma escolha comum e razoável para APIs sensíveis à latência.
-- **`securityContext`**: o container roda com um usuário sem privilégios de root e um sistema de arquivos somente leitura. Como nossa aplicação não grava nada em disco (`PYTHONDONTWRITEBYTECODE=1`), isso funciona sem ajustes.
-- **`image`**: a tag `latest` aqui é apenas um marcador para o primeiro apply. O pipeline sempre a substituirá por uma imagem imutável com a tag do SHA.
+- **`resources`**: os requests dizem ao scheduler quanta capacidade reservar; o limite de memória protege o nó de um processo descontrolado. Deixar o limite de CPU sem definir evita o throttling de CPU, uma escolha comum e razoável para APIs sensíveis à latência.
+- **`securityContext`**: o container roda como um usuário não root com um sistema de arquivos somente leitura. Como nossa aplicação não escreve nada em disco (`PYTHONDONTWRITEBYTECODE=1`), isso funciona de cara.
+- **`image`**: a tag `latest` aqui é só um placeholder para o primeiro apply. O pipeline sempre a substituirá por uma imagem imutável, com a tag do SHA.
 
 ### Service
 
-O Service dá aos Pods um nome DNS estável e balanceia a carga entre as réplicas prontas:
+O Service dá aos Pods um nome DNS estável e faz o balanceamento de carga entre as réplicas prontas:
 
 ```yaml
 # k8s/service.yaml
@@ -349,34 +349,34 @@ spec:
       targetPort: http
 ```
 
-O `ClusterIP` mantém o serviço interno. Para expô-lo publicamente, mude o tipo para `LoadBalancer` em um provedor de nuvem ou coloque um Ingress na frente dele.
+`ClusterIP` mantém o serviço interno. Para expô-lo publicamente, mude o tipo para `LoadBalancer` em um provedor de nuvem ou coloque um Ingress na frente dele.
 
-## Testando os manifestos localmente com kind
+## Testando os manifests localmente com kind
 
-Antes de configurar a CI, valide os manifestos em um cluster real. O [kind](https://kind.sigs.k8s.io/) executa o Kubernetes dentro de containers Docker e é ideal para isso:
+Antes de configurar a CI, valide os manifests contra um cluster real. O [kind](https://kind.sigs.k8s.io/) roda o Kubernetes dentro de containers Docker e é ideal para isso:
 
 ```bash
-# Criar um cluster local
+# Create a local cluster
 kind create cluster --name fastapi-demo
 
-# Carregar a imagem construída localmente nos nós do cluster
+# Load the locally built image into the cluster nodes
 docker build -t fastapi-k8s-demo:local .
 kind load docker-image fastapi-k8s-demo:local --name fastapi-demo
 
-# Aplicar os manifestos
+# Apply the manifests
 kubectl apply -f k8s/namespace.yaml
 kubectl apply -f k8s/
 
-# Apontar o Deployment para a imagem local e acompanhar o rollout
+# Point the Deployment at the local image and watch the rollout
 kubectl -n fastapi-demo set image deployment/fastapi-demo api=fastapi-k8s-demo:local
 kubectl -n fastapi-demo rollout status deployment/fastapi-demo
 
-# Acessar o serviço por meio de um port-forward
+# Reach the service through a port-forward
 kubectl -n fastapi-demo port-forward service/fastapi-demo 8080:80
 curl http://localhost:8080/
 ```
 
-O namespace é aplicado primeiro porque os outros manifestos fazem referência a ele. Se um Pod ficar travado, `kubectl -n fastapi-demo describe pod <name>` e `kubectl -n fastapi-demo logs <name>` costumam revelar a causa: uma probe falhando, uma porta errada ou uma imagem que não pode ser baixada.
+O namespace é aplicado primeiro porque os outros manifests fazem referência a ele. Se um Pod ficar travado, `kubectl -n fastapi-demo describe pod <name>` e `kubectl -n fastapi-demo logs <name>` geralmente revelam a causa: uma probe falhando, uma porta errada ou uma imagem que não pode ser baixada.
 
 ## Automatizando o pipeline com GitHub Actions
 
@@ -384,9 +384,9 @@ Agora vem a parte que une tudo. O workflow tem três jobs que rodam em sequênci
 
 ### Preparando o acesso ao cluster
 
-O job de implantação precisa de credenciais para o seu cluster. A abordagem portável mais simples é armazenar um arquivo kubeconfig como um secret criptografado do repositório:
+O job de deploy precisa de credenciais para o seu cluster. A abordagem portável mais simples é armazenar um arquivo kubeconfig como um secret criptografado do repositório:
 
-1. Crie no cluster uma ServiceAccount dedicada, com permissões limitadas ao namespace `fastapi-demo` (por meio de um `Role` e um `RoleBinding`).
+1. Crie uma ServiceAccount dedicada no cluster com permissões limitadas ao namespace `fastapi-demo` (por meio de um `Role` e um `RoleBinding`).
 2. Gere um kubeconfig que use o token dessa ServiceAccount.
 3. Codifique-o em Base64 e salve-o em **Settings → Secrets and variables → Actions** como `KUBE_CONFIG`.
 
@@ -394,9 +394,9 @@ O job de implantação precisa de credenciais para o seu cluster. A abordagem po
 base64 -w0 deploy-kubeconfig.yaml
 ```
 
-Se você usa um serviço gerenciado como EKS, GKE ou AKS, prefira a action oficial de login do provedor com federação OpenID Connect (OIDC) em vez de credenciais de longa duração. O resto do workflow continua igual.
+Se você usa um serviço gerenciado como EKS, GKE ou AKS, prefira a action oficial de login do provedor com federação OpenID Connect (OIDC) em vez de credenciais de longa duração. O restante do workflow continua igual.
 
-Garanta também que o cluster consiga baixar a imagem do GHCR: torne o pacote público ou crie um `imagePullSecret` no namespace e referencie-o no Deployment.
+Garanta também que a imagem no GHCR possa ser baixada pelo cluster: torne o pacote público ou crie um `imagePullSecret` no namespace e referencie-o a partir do Deployment.
 
 ### O arquivo do workflow
 
@@ -515,40 +515,40 @@ jobs:
 
 ### Como o workflow funciona
 
-**Gatilhos e controle.** Pull requests executam apenas o job `test`. O job `build` tem uma condição `if` que o restringe a pushes na `main`, e o `deploy` depende do `build`, então nada chega ao cluster a partir de uma branch de funcionalidade.
+**Gatilhos e controle.** Pull requests executam apenas o job `test`. O job `build` tem uma condição `if` que o restringe a pushes na `main`, e o `deploy` depende do `build`, então nada chega ao cluster a partir de uma feature branch.
 
-**Permissões mínimas.** O job `build` declara `packages: write` para que o `GITHUB_TOKEN` fornecido automaticamente possa publicar no GHCR. Nenhum token de acesso pessoal é necessário.
+**Permissões mínimas.** O job `build` declara `packages: write` para que o `GITHUB_TOKEN` fornecido automaticamente possa publicar no GHCR. Nenhum personal access token é necessário.
 
-**Tags de imagem imutáveis.** Cada imagem recebe a tag com o SHA completo do commit. Os caminhos do registry precisam estar em minúsculas, então o passo usa a expansão `${VAR,,}` do Bash para deixar `owner/repo` em minúsculas. A tag `latest` também é publicada, mas o cluster sempre executa a tag do SHA, o que significa que você sempre sabe exatamente qual commit está no ar e pode voltar para uma imagem conhecida.
+**Tags de imagem imutáveis.** Cada imagem recebe a tag com o SHA completo do commit. Caminhos de registry precisam estar em minúsculas, então o step usa a expansão `${VAR,,}` do Bash para converter `owner/repo` para minúsculas. A tag `latest` também é publicada, mas o cluster sempre roda a tag do SHA, o que significa que você sempre sabe exatamente qual commit está no ar e pode fazer rollback para uma imagem conhecida.
 
-**Cache de build.** `cache-from` e `cache-to` com `type=gha` armazenam as camadas do Docker no cache do GitHub Actions. Enquanto o `requirements.txt` não mudar, a camada de dependências é reaproveitada e os builds terminam muito mais rápido.
+**Cache de build.** `cache-from` e `cache-to` com `type=gha` armazenam as camadas do Docker no cache do GitHub Actions. Enquanto o `requirements.txt` não mudar, a camada de dependências é reutilizada e os builds terminam muito mais rápido.
 
-**Ambiente protegido.** `environment: production` vincula o job a um environment do GitHub. Nas configurações do repositório, você pode exigir aprovação manual de um revisor, restringir quais branches podem implantar e limitar o secret `KUBE_CONFIG` apenas a esse environment.
+**Ambiente protegido.** `environment: production` vincula o job a um environment do GitHub. Nas configurações do repositório, você pode exigir aprovação manual de um revisor, restringir quais branches podem fazer deploy e limitar o secret `KUBE_CONFIG` apenas a esse environment.
 
-**Implantações em série.** O grupo de `concurrency` garante que dois pushes seguidos nunca executem `kubectl` no cluster ao mesmo tempo. Com `cancel-in-progress: false`, uma implantação em andamento termina antes que a próxima comece.
+**Deploys serializados.** O grupo de `concurrency` garante que dois pushes em sequência rápida nunca executem `kubectl` contra o cluster ao mesmo tempo. Com `cancel-in-progress: false`, um deploy em andamento termina antes que o próximo comece.
 
-**Renderizando o manifesto.** Antes de aplicar qualquer coisa, dois comandos `sed` substituem a imagem de marcador pela imagem com a tag do SHA e definem `APP_VERSION` como o hash curto do commit. A mudança existe apenas no checkout do runner; o repositório mantém o marcador. Como a imagem final já está no arquivo, um único `kubectl apply` dispara exatamente um rolling update. Se você executar primeiro `kubectl apply` e depois `kubectl set image`, pode acabar com dois rollouts, sendo que o primeiro volta brevemente para a imagem de marcador.
+**Renderizando o manifest.** Antes de aplicar qualquer coisa, dois comandos `sed` substituem a imagem placeholder pela imagem com a tag do SHA e definem `APP_VERSION` com o hash curto do commit. A mudança existe apenas no checkout do runner; o repositório mantém o placeholder. Como a imagem final já está no arquivo, um único `kubectl apply` dispara exatamente um rolling update. Se você rodar `kubectl apply` primeiro e `kubectl set image` depois, pode acabar com dois rollouts, o primeiro voltando brevemente para a imagem placeholder.
 
-**Rollout e rollback.** O `kubectl apply` mantém o Namespace, o ConfigMap, o Service e o Deployment sincronizados com o repositório. Uma imagem nova ou um `APP_VERSION` diferente mudam o template do Pod, o que dispara o rolling update. O `rollout status` bloqueia até que todos os Pods novos estejam prontos ou o tempo limite expire; em caso de falha, o `rollout undo` devolve o Deployment à revisão anterior e o job é marcado como falho.
+**Rollout e rollback.** `kubectl apply` mantém o Namespace, o ConfigMap, o Service e o Deployment sincronizados com o repositório. Uma nova imagem ou um novo `APP_VERSION` altera o template do Pod, o que dispara o rolling update. `rollout status` bloqueia até que todos os novos Pods estejam prontos ou o timeout expire; em caso de falha, `rollout undo` retorna o Deployment para a revisão anterior e o job é marcado como falho.
 
-> Dica! O `sed` funciona bem para uma única imagem, mas, à medida que o número de manifestos cresce, o Kustomize é uma opção mais limpa: declare a imagem em um `kustomization.yaml`, atualize-a com `kustomize edit set image` (CLI independente do `kustomize`) no workflow e aplique com `kubectl apply -k k8s/`, que já traz o Kustomize embutido.
+> Dica! `sed` funciona bem para uma única imagem, mas, à medida que o número de manifests cresce, o Kustomize é uma opção mais limpa: declare a imagem em um `kustomization.yaml`, atualize-a com `kustomize edit set image` (CLI `kustomize` standalone) no workflow e aplique com `kubectl apply -k k8s/`, que já tem o Kustomize embutido.
 
-## Verificando e operando a implantação
+## Verificando e operando o deployment
 
-Quando o pipeline fica verde, alguns comandos ajudam a confirmar o que está rodando:
+Quando o pipeline estiver verde, alguns comandos ajudam a confirmar o que está rodando:
 
 ```bash
-# Qual imagem o Deployment está usando?
+# Which image is the Deployment using?
 kubectl -n fastapi-demo get deployment fastapi-demo \
   -o jsonpath='{.spec.template.spec.containers[0].image}'
 
-# Status e readiness dos Pods
+# Pod status and readiness
 kubectl -n fastapi-demo get pods -l app=fastapi-demo
 
-# Histórico de revisões do Deployment
+# Revision history of the Deployment
 kubectl -n fastapi-demo rollout history deployment/fastapi-demo
 
-# Acompanhar os logs de todas as réplicas
+# Stream logs from all replicas
 kubectl -n fastapi-demo logs -l app=fastapi-demo -f --prefix
 ```
 
@@ -559,11 +559,11 @@ kubectl -n fastapi-demo rollout undo deployment/fastapi-demo
 kubectl -n fastapi-demo rollout undo deployment/fastapi-demo --to-revision=3
 ```
 
-Lembre-se de que o próximo push na `main` vai implantar de novo. Se um commit estiver realmente quebrado, a correção mais limpa é revertê-lo no Git para que o repositório e o cluster voltem a concordar.
+Lembre-se de que o próximo push para a `main` vai implantar de novo. Se um commit estiver realmente quebrado, a correção mais limpa é revertê-lo no Git para que o repositório e o cluster voltem a concordar.
 
-### Escalonamento automático
+### Escalando automaticamente
 
-Com os requests de CPU definidos, adicionar um HorizontalPodAutoscaler é simples. Ele exige que o Metrics Server do Kubernetes esteja instalado no cluster:
+Com os requests de CPU definidos, adicionar um HorizontalPodAutoscaler é simples. Ele exige que o Kubernetes Metrics Server esteja instalado no cluster:
 
 ```yaml
 # k8s/hpa.yaml
@@ -588,28 +588,28 @@ spec:
           averageUtilization: 70
 ```
 
-Se você adotar um HPA, remova `replicas` do manifesto do Deployment. Caso contrário, cada `kubectl apply` redefine o número de réplicas para três, brigando com o autoscaler.
+Se você adotar um HPA, remova `replicas` do manifest do Deployment. Caso contrário, cada `kubectl apply` redefine o número de réplicas para três, brigando com o autoscaler.
 
 ## Boas práticas e próximos passos
 
-- **Nunca implante `latest`.** Tags mutáveis tornam os rollbacks ambíguos e podem deixar Pods diferentes rodando códigos diferentes. Implante sempre por SHA ou por uma tag de versão semântica.
-- **Mantenha as probes leves.** As probes rodam a cada poucos segundos em cada Pod. Elas não devem executar consultas pesadas nem chamar serviços externos lentos.
-- **Encerre de forma graciosa.** O Kubernetes envia `SIGTERM` e espera `terminationGracePeriodSeconds` (30 segundos por padrão) antes de matar o container. O Uvicorn conclui as requisições em andamento ao receber `SIGTERM`, então garanta que as requisições longas caibam nessa janela.
-- **Escaneie suas imagens.** Adicione um scanner de vulnerabilidades como o Trivy ao job `build`, como mostrado no [artigo sobre GitHub Actions](/pt/posts/github-actions-cicd/), e faça o build falhar em achados críticos.
-- **Separe os ambientes.** Adicione um namespace e um environment `staging` que implante automaticamente, e deixe `production` atrás de uma aprovação manual.
-- **Considere GitOps.** À medida que o número de serviços cresce, ferramentas como Argo CD ou Flux invertem o modelo: a CI apenas publica imagens e atualiza os manifestos no Git, e um agente dentro do cluster os aplica. Isso remove completamente as credenciais do cluster da CI.
+- **Nunca implante `latest`.** Tags mutáveis tornam os rollbacks ambíguos e podem deixar Pods diferentes rodando código diferente. Sempre implante pelo SHA ou por uma tag de versão semântica.
+- **Mantenha as probes leves.** As probes rodam a cada poucos segundos em todos os Pods. Elas não devem executar consultas pesadas nem chamar serviços externos lentos.
+- **Trate o encerramento de forma graciosa.** O Kubernetes envia `SIGTERM` e espera `terminationGracePeriodSeconds` (30 segundos por padrão) antes de matar o container. O Uvicorn conclui as requisições em andamento ao receber `SIGTERM`, então garanta que requisições longas caibam nessa janela.
+- **Escaneie suas imagens.** Adicione um scanner de vulnerabilidades como o Trivy ao job `build`, como mostrado no [post sobre GitHub Actions](/posts/github-actions-cicd/), e faça o build falhar em achados críticos.
+- **Separe os ambientes.** Adicione um namespace e um environment `staging` que implantem automaticamente, e mantenha `production` atrás de uma aprovação manual.
+- **Considere GitOps.** À medida que o número de serviços cresce, ferramentas como Argo CD ou Flux invertem o modelo: a CI apenas publica imagens e atualiza os manifests no Git, e um agente dentro do cluster os aplica. Isso remove completamente as credenciais do cluster da CI.
 
 ## Conclusão
 
-Levamos um serviço FastAPI do código-fonte até um Deployment do Kubernetes em execução e com autorrecuperação, com um pipeline totalmente automatizado. O Dockerfile gera uma imagem pequena e sem root; os manifestos adicionam health probes, requests de recursos, configurações de segurança e uma estratégia de rolling update sem tempo de inatividade; e o workflow do GitHub Actions une tudo isso ao testar cada mudança, publicar imagens imutáveis no GHCR e implantá-las com rollback automático em caso de falha.
+Levamos um serviço FastAPI do código-fonte a um Deployment do Kubernetes em execução e com autorrecuperação, com um pipeline totalmente automatizado. O Dockerfile produz uma imagem pequena e não root; os manifests adicionam health probes, requests de recursos, configurações de segurança e uma estratégia de rolling update sem downtime; e o workflow do GitHub Actions une tudo isso testando cada mudança, publicando imagens imutáveis no GHCR e implantando-as com rollback automático em caso de falha.
 
-Nenhuma das peças individuais é complicada, mas juntas elas oferecem um processo de implantação repetível, auditável e seguro para rodar muitas vezes por dia. A partir daqui, os próximos passos naturais são usar templates com Kustomize ou Helm, adicionar um ambiente de staging e, com o tempo, migrar para um fluxo GitOps à medida que sua plataforma cresce.
+Nenhuma das peças individuais é complicada, mas juntas elas oferecem um processo de implantação repetível, auditável e seguro para rodar muitas vezes por dia. A partir daqui, os próximos passos naturais são usar templates com Kustomize ou Helm, adicionar um ambiente de staging e, eventualmente, migrar para um workflow GitOps conforme sua plataforma cresce.
 
 ## Recursos
 
-- [Documentação do FastAPI: FastAPI in Containers](https://fastapi.tiangolo.com/deployment/docker/)
+- [Documentação do FastAPI: FastAPI em containers](https://fastapi.tiangolo.com/deployment/docker/)
 - [Documentação do Kubernetes: Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
-- [Documentação do Kubernetes: Configure Liveness, Readiness and Startup Probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
-- [GitHub Docs: Publishing Docker images](https://docs.github.com/en/actions/publishing-packages/publishing-docker-images)
-- [GitHub Docs: Using environments for deployment](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment)
-- [kind: Kubernetes in Docker](https://kind.sigs.k8s.io/)
+- [Documentação do Kubernetes: Configurar liveness, readiness e startup probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
+- [GitHub Docs: Publicando imagens Docker](https://docs.github.com/en/actions/publishing-packages/publishing-docker-images)
+- [GitHub Docs: Usando environments para deployment](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment)
+- [kind: Kubernetes no Docker](https://kind.sigs.k8s.io/)

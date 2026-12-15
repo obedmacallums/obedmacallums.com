@@ -13,13 +13,13 @@ tags:
   - semantic-segmentation
   - lidar
   - 3d
-description: "Una guía práctica de segmentación semántica de nubes de puntos 3D con PointNet++. Aprende por qué las nubes de puntos son difíciles para las redes neuronales, cómo PointNet++ construye una representación jerárquica de características mediante muestreo y agrupamiento, y cómo implementar sus bloques clave en PyTorch, con un ejemplo completo sobre el dataset de interiores S3DIS."
+description: "Una guía práctica de segmentación semántica de nubes de puntos 3D con PointNet++. Aprende por qué las nubes de puntos son difíciles para las redes neuronales, cómo PointNet++ construye una representación jerárquica de características mediante muestreo y agrupamiento, y cómo implementar sus bloques clave en PyTorch, con un ejemplo práctico sobre el dataset de interiores S3DIS."
 translationOf: "semantic-segmentation-pointnet-plus-plus"
 sourceHash: "d365fe1b428e28bbe57823baae90084bcf9f63878905a6d7550d216478921e40"
-translatedAt: "2026-12-14T23:10:44.131Z"
+translatedAt: "2026-12-15T10:26:10.688Z"
 ---
 
-Las nubes de puntos están en todas partes en la visión por computadora 3D, desde escaneos LiDAR de ciudades hasta reconstrucciones de interiores y percepción robótica. Pero a diferencia de las imágenes, las nubes de puntos son **desordenadas, irregulares y dispersas**, lo que las hace poco adecuadas para las redes convolucionales estándar. **PointNet++** es una arquitectura emblemática que aprende directamente sobre los puntos en bruto y sigue siendo una línea base sólida e intuitiva para la **segmentación semántica**, la tarea de asignar una etiqueta de clase a cada punto. En esta guía exploramos por qué las nubes de puntos son un desafío, cómo PointNet++ resuelve el problema de forma jerárquica y cómo implementar sus bloques fundamentales en PyTorch.
+Las nubes de puntos están en todas partes en la visión por computadora 3D, desde escaneos LiDAR de ciudades hasta reconstrucciones de interiores y percepción robótica. Pero, a diferencia de las imágenes, las nubes de puntos son **desordenadas, irregulares y dispersas**, lo que las hace poco adecuadas para las redes convolucionales estándar. **PointNet++** es una arquitectura emblemática que aprende directamente sobre los puntos en bruto y sigue siendo una referencia sólida e intuitiva para la **segmentación semántica**, la tarea de asignar una etiqueta de clase a cada punto. En esta guía exploramos por qué las nubes de puntos son un desafío, cómo PointNet++ resuelve el problema de forma jerárquica y cómo implementar sus bloques fundamentales en PyTorch.
 
 ## Tabla de contenidos
 
@@ -28,10 +28,10 @@ Las nubes de puntos están en todas partes en la visión por computadora 3D, des
 Una nube de puntos es simplemente un conjunto de puntos, cada uno con coordenadas `(x, y, z)` y, opcionalmente, características adicionales como color o intensidad. Tres propiedades las hacen difíciles para las redes neuronales:
 
 - **Desordenadas**: una nube de puntos con `N` puntos tiene `N!` ordenamientos válidos. La salida de la red debe ser **invariante a permutaciones**, es decir, dar el mismo resultado sin importar cómo se listen los puntos.
-- **Densidad irregular y no uniforme**: los puntos no están sobre una cuadrícula. Algunas regiones son densas y otras dispersas, así que no existe un vecindario fijo como la ventana de 3x3 de un píxel.
-- **Geometría continua**: la estructura significativa reside en las relaciones espaciales entre puntos cercanos, no en ningún orden de índices.
+- **Densidad irregular y no uniforme**: los puntos no están en una cuadrícula. Algunas regiones son densas y otras dispersas, así que no existe un vecindario fijo como la ventana de 3x3 de un píxel.
+- **Geometría continua**: la estructura significativa está en las relaciones espaciales entre puntos cercanos, no en ningún orden de índices.
 
-Los métodos basados en vóxeles resuelven esto cuantizando el espacio en una cuadrícula 3D para poder aplicar convoluciones 3D, pero desperdician memoria en el espacio vacío y pierden detalle fino. Los métodos basados en proyección renderizan la nube en imágenes 2D, pero descartan la verdadera estructura 3D. **PointNet** y **PointNet++**, en cambio, operan directamente sobre los puntos en bruto.
+Los métodos basados en vóxeles resuelven esto cuantizando el espacio en una cuadrícula 3D para poder aplicar convoluciones 3D, pero desperdician memoria en el espacio vacío y pierden el detalle fino. Los métodos basados en proyección renderizan la nube como imágenes 2D, pero descartan la verdadera estructura 3D. **PointNet** y **PointNet++**, en cambio, operan directamente sobre los puntos en bruto.
 
 ## De PointNet a PointNet++
 
@@ -47,15 +47,15 @@ Como `max` es simétrica, reordenar los puntos no cambia el resultado. Esto func
 
 ### La mejora de PointNet++
 
-PointNet++ corrige esto aplicando PointNet de forma **jerárquica y local**, de manera muy similar a como una CNN construye características sobre campos receptivos cada vez más amplios. La idea central es el módulo de **Set Abstraction (SA)**, que agrupa progresivamente los puntos en regiones locales, resume cada región con un mini-PointNet y produce un conjunto más pequeño de puntos con características más ricas.
+PointNet++ corrige esto aplicando PointNet de forma **jerárquica y local**, de manera muy parecida a como una CNN construye características sobre campos receptivos cada vez más grandes. La idea central es el módulo de **Set Abstraction (SA)**, que agrupa progresivamente los puntos en regiones locales, resume cada región con un mini-PointNet y produce un conjunto más pequeño de puntos con características más ricas.
 
 Una capa de Set Abstraction tiene tres pasos:
 
-1. **Muestreo**: selecciona un subconjunto de puntos como centroides de región usando **Farthest Point Sampling (FPS)**, que distribuye los centroides de manera uniforme por la nube.
+1. **Muestreo**: selecciona un subconjunto de puntos como centroides de región usando **Farthest Point Sampling (FPS)**, que distribuye los centroides de manera uniforme por toda la nube.
 2. **Agrupamiento**: para cada centroide, reúne a sus vecinos con una **ball query** (todos los puntos dentro de un radio) para formar parches locales.
 3. **Codificación PointNet**: aplica un MLP compartido más max-pooling a cada parche local, produciendo un vector de características por centroide.
 
-Apilar varias capas SA construye una jerarquía multiescala: las primeras capas capturan detalle local fino y las más profundas capturan un contexto más amplio.
+Apilar varias capas SA construye una jerarquía multiescala: las primeras capas capturan el detalle local fino y las más profundas capturan un contexto más amplio.
 
 ## Arquitectura para segmentación semántica
 
@@ -66,23 +66,23 @@ PointNet++ usa un diseño **codificador-decodificador**, similar en espíritu a 
 - **Codificador**: una pila de capas de Set Abstraction que reducen progresivamente la nube mientras enriquecen las características.
 - **Decodificador**: una pila de capas de **Feature Propagation (FP)** que vuelven a llevar las características a los puntos originales mediante interpolación ponderada por distancia, con **conexiones de salto** (skip connections) desde el nivel correspondiente del codificador.
 
-Las características finales por punto pasan por un pequeño MLP y un softmax para producir probabilidades de clase para cada punto.
+Las características finales por punto pasan por un MLP pequeño y un softmax para producir las probabilidades de clase de cada punto.
 
 ## Implementación de los bloques fundamentales en PyTorch
 
-A continuación implementamos las operaciones esenciales. Son versiones de referencia simplificadas, escritas para priorizar la claridad más que el máximo rendimiento; el código de producción suele usar kernels CUDA optimizados.
+A continuación implementamos las operaciones esenciales. Son versiones de referencia simplificadas, escritas para ser claras más que para obtener el máximo rendimiento; el código de producción normalmente usa kernels CUDA optimizados.
 
 ### Farthest Point Sampling
 
-FPS elige iterativamente el punto más alejado del conjunto ya seleccionado, garantizando una cobertura uniforme de la nube.
+FPS elige iterativamente el punto más lejano del conjunto ya seleccionado, lo que garantiza una cobertura uniforme de la nube.
 
 ```python
 import torch
 
 def farthest_point_sample(xyz, n_samples):
     """
-    xyz: (B, N, 3) coordenadas de entrada
-    returns: (B, n_samples) índices de los puntos muestreados
+    xyz: (B, N, 3) input coordinates
+    returns: (B, n_samples) indices of sampled points
     """
     B, N, _ = xyz.shape
     device = xyz.device
@@ -109,23 +109,23 @@ Para cada centroide, reúne hasta `n_sample` vecinos dentro de `radius`.
 ```python
 def ball_query(radius, n_sample, xyz, new_xyz):
     """
-    xyz:     (B, N, 3) todos los puntos
-    new_xyz: (B, S, 3) centroides
-    returns: (B, S, n_sample) índices de los vecinos
+    xyz:     (B, N, 3) all points
+    new_xyz: (B, S, 3) centroids
+    returns: (B, S, n_sample) neighbor indices
     """
     B, N, _ = xyz.shape
     S = new_xyz.shape[1]
     device = xyz.device
 
-    # Distancia al cuadrado entre cada centroide y cada punto
+    # Squared distance between every centroid and every point
     dist = torch.cdist(new_xyz, xyz) ** 2  # (B, S, N)
 
     group_idx = torch.arange(N, device=device).view(1, 1, N).repeat(B, S, 1)
-    group_idx[dist > radius ** 2] = N  # marcar los puntos fuera de rango
+    group_idx[dist > radius ** 2] = N  # mark out-of-range points
 
     group_idx = group_idx.sort(dim=-1)[0][:, :, :n_sample]
 
-    # Reemplazar las entradas inválidas (== N) con el vecino válido más cercano
+    # Replace invalid entries (== N) with the nearest valid neighbor
     first = group_idx[:, :, 0:1].repeat(1, 1, n_sample)
     mask = group_idx == N
     group_idx[mask] = first[mask]
@@ -133,7 +133,7 @@ def ball_query(radius, n_sample, xyz, new_xyz):
     return group_idx
 ```
 
-### El módulo Set Abstraction
+### El módulo de Set Abstraction
 
 Este módulo une el muestreo, el agrupamiento y el MLP compartido.
 
@@ -142,7 +142,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 def index_points(points, idx):
-    """Reúne puntos por índice. points: (B, N, C), idx: (B, S, K) o (B, S)."""
+    """Gather points by index. points: (B, N, C), idx: (B, S, K) or (B, S)."""
     B = points.shape[0]
     view_shape = [B] + [1] * (idx.dim() - 1)
     batch_idx = torch.arange(B, device=points.device).view(view_shape)
@@ -157,7 +157,7 @@ class SetAbstraction(nn.Module):
         self.n_sample = n_sample
 
         layers = []
-        last_channel = in_channel + 3  # +3 por el xyz relativo
+        last_channel = in_channel + 3  # +3 for relative xyz
         for out_channel in mlp:
             layers.append(nn.Conv2d(last_channel, out_channel, 1))
             layers.append(nn.BatchNorm2d(out_channel))
@@ -168,7 +168,7 @@ class SetAbstraction(nn.Module):
     def forward(self, xyz, features):
         """
         xyz:      (B, N, 3)
-        features: (B, N, C) o None
+        features: (B, N, C) or None
         returns:  new_xyz (B, S, 3), new_features (B, S, mlp[-1])
         """
         idx = farthest_point_sample(xyz, self.n_points)
@@ -176,7 +176,7 @@ class SetAbstraction(nn.Module):
 
         group_idx = ball_query(self.radius, self.n_sample, xyz, new_xyz)
         grouped_xyz = index_points(xyz, group_idx)           # (B, S, K, 3)
-        grouped_xyz -= new_xyz.unsqueeze(2)                  # coordenadas relativas
+        grouped_xyz -= new_xyz.unsqueeze(2)                  # relative coords
 
         if features is not None:
             grouped_feat = index_points(features, group_idx)
@@ -184,7 +184,7 @@ class SetAbstraction(nn.Module):
         else:
             grouped = grouped_xyz
 
-        # (B, C, K, S) para Conv2d, luego max sobre la dimensión de vecinos
+        # (B, C, K, S) for Conv2d, then max over the neighbor dimension
         grouped = grouped.permute(0, 3, 2, 1)
         new_features = self.mlp(grouped)
         new_features = torch.max(new_features, dim=2)[0]     # (B, mlp[-1], S)
@@ -195,7 +195,7 @@ class SetAbstraction(nn.Module):
 
 ### Feature Propagation (decodificador)
 
-El decodificador lleva las características de vuelta a conjuntos de puntos más densos mediante interpolación ponderada por el inverso de la distancia a partir de los tres vecinos más cercanos y luego concatena las características de salto.
+El decodificador vuelve a llevar las características a conjuntos de puntos más densos mediante interpolación ponderada por la inversa de la distancia a partir de los tres vecinos más cercanos y luego concatena las características de las conexiones de salto.
 
 ```python
 class FeaturePropagation(nn.Module):
@@ -212,14 +212,14 @@ class FeaturePropagation(nn.Module):
 
     def forward(self, xyz1, xyz2, feat1, feat2):
         """
-        xyz1: (B, N, 3) puntos densos a los que se interpola
-        xyz2: (B, S, 3) puntos dispersos con características
-        feat1: (B, N, C1) características de salto del codificador (o None)
-        feat2: (B, S, C2) características a propagar
+        xyz1: (B, N, 3) dense points to upsample to
+        xyz2: (B, S, 3) sparse points with features
+        feat1: (B, N, C1) skip features from encoder (or None)
+        feat2: (B, S, C2) features to propagate
         """
         dist = torch.cdist(xyz1, xyz2)                       # (B, N, S)
         dist, idx = dist.sort(dim=-1)
-        dist, idx = dist[:, :, :3], idx[:, :, :3]            # 3 más cercanos
+        dist, idx = dist[:, :, :3], idx[:, :, :3]            # 3 nearest
 
         weight = 1.0 / (dist + 1e-8)
         weight = weight / weight.sum(dim=-1, keepdim=True)   # (B, N, 3)
@@ -240,21 +240,21 @@ class FeaturePropagation(nn.Module):
 
 ## Un modelo de segmentación y el ciclo de entrenamiento
 
-Armamos un codificador-decodificador compacto para el dataset **S3DIS** (Stanford 3D Indoor Spaces), que etiqueta puntos de interiores en 13 clases como piso, pared, silla, mesa y puerta.
+Armamos un codificador-decodificador compacto para el dataset **S3DIS** (Stanford 3D Indoor Spaces), que etiqueta puntos de interiores en 13 clases, como piso, pared, silla, mesa y puerta.
 
 ```python
 class PointNet2Seg(nn.Module):
     def __init__(self, num_classes=13):
         super().__init__()
-        # Codificador
+        # Encoder
         self.sa1 = SetAbstraction(1024, 0.1, 32, in_channel=6, mlp=[32, 32, 64])
         self.sa2 = SetAbstraction(256, 0.2, 32, in_channel=64, mlp=[64, 64, 128])
         self.sa3 = SetAbstraction(64, 0.4, 32, in_channel=128, mlp=[128, 128, 256])
-        # Decodificador
+        # Decoder
         self.fp3 = FeaturePropagation(256 + 128, [256, 128])
         self.fp2 = FeaturePropagation(128 + 64, [128, 64])
         self.fp1 = FeaturePropagation(64, [64, 64])
-        # Cabeza
+        # Head
         self.head = nn.Sequential(
             nn.Conv1d(64, 64, 1), nn.BatchNorm1d(64), nn.ReLU(),
             nn.Dropout(0.5),
@@ -274,7 +274,7 @@ class PointNet2Seg(nn.Module):
         return logits.permute(0, 2, 1)                       # (B, N, C)
 ```
 
-Los puntos de S3DIS suelen llevar `(x, y, z, r, g, b)`, así que `features` contiene el RGB más las coordenadas normalizadas (6 canales aquí). Un ciclo de entrenamiento estándar usa entropía cruzada por punto:
+Los puntos de S3DIS normalmente incluyen `(x, y, z, r, g, b)`, así que `features` contiene el RGB más las coordenadas normalizadas (6 canales aquí). Un ciclo de entrenamiento estándar usa entropía cruzada por punto:
 
 ```python
 import torch.optim as optim
@@ -282,8 +282,8 @@ from torch.utils.data import DataLoader, TensorDataset
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
-# Datos aleatorios de reemplazo para que el ciclo funcione tal cual: cámbialos por tus
-# bloques de S3DIS de xyz (B, N, 3), features (B, N, 6) y labels (B, N)
+# Random stand-in data so the loop runs as written: replace it with your
+# S3DIS blocks of xyz (B, N, 3), features (B, N, 6) and labels (B, N)
 num_blocks, num_points = 16, 4096
 train_set = TensorDataset(
     torch.rand(num_blocks, num_points, 3),
@@ -310,17 +310,17 @@ for epoch in range(num_epochs):
         optimizer.step()
 ```
 
-> Consejo: las escenas de S3DIS son grandes, así que la práctica estándar es dividir las habitaciones en bloques superpuestos (por ejemplo, columnas de 1m x 1m) y muestrear aleatoriamente un número fijo de puntos (como 4096) por bloque durante el entrenamiento.
+> Consejo: las escenas de S3DIS son grandes, así que la práctica habitual es dividir las habitaciones en bloques superpuestos (por ejemplo, columnas de 1m x 1m) y muestrear aleatoriamente un número fijo de puntos (como 4096) por bloque durante el entrenamiento.
 
 ## Evaluación de la calidad de la segmentación
 
-La métrica estándar para la segmentación semántica es la **mean Intersection over Union (mIoU)**, promediada entre las clases. Para cada clase:
+La métrica estándar para la segmentación semántica es la **media de Intersection over Union (mIoU)**, promediada entre las clases. Para cada clase:
 
 ```text
 IoU = TP / (TP + FP + FN)
 ```
 
-Donde TP, FP y FN son los verdaderos positivos, falsos positivos y falsos negativos contados sobre todos los puntos. Promediar la IoU entre las 13 clases da la mIoU, que maneja el desbalance de clases mucho mejor que la exactitud cruda por punto, ya que de lo contrario las clases comunes como el piso y el techo dominarían.
+Donde TP, FP y FN son los verdaderos positivos, falsos positivos y falsos negativos contados sobre todos los puntos. Promediar el IoU entre las 13 clases da el mIoU, que maneja el desbalance de clases mucho mejor que la exactitud bruta por punto, ya que de otro modo las clases comunes como piso y techo dominarían.
 
 ```python
 def compute_iou(preds, labels, num_classes):
@@ -341,10 +341,10 @@ def compute_iou(preds, labels, num_classes):
 
 - **Normaliza las coordenadas** por bloque (centrado y escalado) para que la red vea rangos consistentes.
 - **El aumento de datos** ayuda mucho: rotación aleatoria alrededor del eje vertical, jitter y escalado aleatorio.
-- **Desbalance de clases**: considera usar entropía cruzada ponderada cuando las clases poco frecuentes (como clutter o board) tengan bajo rendimiento.
-- **Rendimiento**: el código de referencia de FPS y ball query anterior es `O(N^2)` y está bien para enseñar, pero usa bibliotecas optimizadas para cargas de trabajo reales.
-- **Más allá de PointNet++**: arquitecturas más recientes como **KPConv**, **Point Transformer** y redes de convolución dispersa como **MinkowskiNet** elevan aún más la precisión, pero PointNet++ sigue siendo el punto de entrada más claro para entender el aprendizaje basado en puntos.
+- **Desbalance de clases**: considera usar entropía cruzada ponderada cuando las clases poco frecuentes (como clutter o board) tengan un rendimiento bajo.
+- **Rendimiento**: el código de referencia de FPS y ball query de arriba es `O(N^2)` y sirve para enseñar, pero usa bibliotecas optimizadas para cargas de trabajo reales.
+- **Más allá de PointNet++**: arquitecturas más recientes como **KPConv**, **Point Transformer** y redes de convolución dispersa como **MinkowskiNet** llevan la precisión más arriba, pero PointNet++ sigue siendo el punto de entrada más claro para entender el aprendizaje basado en puntos.
 
 ## Conclusión
 
-PointNet++ extiende con elegancia la idea de invariancia a permutaciones de PointNet hacia un aprendiz de características jerárquico, de lo local a lo global, que trabaja directamente sobre nubes de puntos en bruto. Para la **segmentación semántica**, su diseño codificador-decodificador con Set Abstraction y Feature Propagation produce una etiqueta para cada punto respetando la naturaleza irregular y desordenada de los datos 3D. Al implementar desde cero el muestreo, el agrupamiento y la propagación en PyTorch, obtienes una intuición que se transfiere a prácticamente todas las arquitecturas modernas basadas en puntos. Ya sea que estés analizando escenas de interiores con S3DIS, clasificando barridos LiDAR o construyendo sistemas de percepción robótica, PointNet++ es una base esencial y accesible para el deep learning sobre nubes de puntos 3D.
+PointNet++ extiende de forma elegante la idea de invariancia a permutaciones de PointNet hacia un aprendizaje de características jerárquico, de lo local a lo global, que trabaja directamente sobre nubes de puntos en bruto. Para la **segmentación semántica**, su diseño codificador-decodificador con Set Abstraction y Feature Propagation produce una etiqueta para cada punto, respetando la naturaleza irregular y desordenada de los datos 3D. Al implementar desde cero el muestreo, el agrupamiento y la propagación en PyTorch, adquieres una intuición que se transfiere a prácticamente cualquier arquitectura moderna basada en puntos. Ya sea que estés analizando escenas de interiores con S3DIS, clasificando barridos LiDAR o construyendo sistemas de percepción robótica, PointNet++ es una base esencial y accesible para el deep learning sobre nubes de puntos 3D.
