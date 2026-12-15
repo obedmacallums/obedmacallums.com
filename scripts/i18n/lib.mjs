@@ -150,9 +150,16 @@ const localeSettings = root => {
  */
 const failsValidation = (root, source, target, locale, settings) => {
   try {
+    const content = readText(join(root, target));
+    if (
+      source.kind !== "ui" &&
+      parseFrontmatter(content).data.translationOf !== source.id
+    ) {
+      return true;
+    }
     const errors = validateTranslation(
       { kind: source.kind, locale },
-      readText(join(root, target)),
+      content,
       readText(join(root, source.path)),
       { tocHeading: settings[locale]?.tocHeading, stamped: true }
     );
@@ -183,13 +190,15 @@ export const findWork = ({ root, locales, maxPosts }) => {
     let posts = 0;
     for (const source of sources) {
       const target = targetPath(source.kind, source.id, locale);
+      // Past the post cap nothing more is queued, so skip the checks.
+      if (source.kind === "post" && posts >= maxPosts) continue;
       if (
         readTargetHash(root, source.kind, target) === source.hash &&
         !failsValidation(root, source, target, locale, settings)
       ) {
         continue;
       }
-      if (source.kind === "post" && posts++ >= maxPosts) continue;
+      if (source.kind === "post") posts++;
       pending.push({
         locale,
         kind: source.kind,
@@ -267,6 +276,7 @@ const validateMarkdown = (
   }
   for (const field of Object.keys(source.data)) {
     if (TRANSLATED_FIELDS.includes(field) || field === "slug") continue;
+    if (stamped && STAMP_KEYS.includes(field)) continue;
     if (normalize(data[field]) !== normalize(source.data[field])) {
       errors.push(`${field} must be copied unchanged from the source`);
     }

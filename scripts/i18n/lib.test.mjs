@@ -165,6 +165,30 @@ test("a translation whose code differs from the source is pending even if its ha
   assert.ok(ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
 });
 
+test("a current translation whose translationOf names another post is pending", () => {
+  const source = codePost("set x");
+  write("src/content/blog/newer.md", source);
+  write(
+    "src/content/blog/es/newer.md",
+    stampedEs(source, "set x").replace('translationOf: "newer"', 'translationOf: "older"')
+  );
+  assert.ok(ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
+});
+
+test("a source field named like a stamp does not requeue a stamped translation", () => {
+  const source = codePost("set x").replace("featured: false", "translationOf: legacy\nfeatured: false");
+  write("src/content/blog/newer.md", source);
+  write(
+    "src/content/blog/es/newer.md",
+    stampMarkdown(translatedPost(source), {
+      translationOf: "newer",
+      sourceHash: sha256(source),
+      translatedAt: "2026-01-01T00:00:00Z",
+    })
+  );
+  assert.ok(!ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
+});
+
 test("ui dictionary is pending until its _sourceHash matches en.json", () => {
   const en = '{\n  "nav.home": "Home"\n}\n';
   write("src/i18n/ui/es.json", JSON.stringify({ "nav.home": "Inicio", _sourceHash: sha256(en) }));
