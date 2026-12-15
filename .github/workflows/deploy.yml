@@ -272,13 +272,14 @@ jobs:
       - name: Prune orphaned translations
         run: node scripts/i18n/stale.mjs --prune --max-posts 0 > /dev/null
 
+      # Only the UI dictionaries: Markdown is published exactly as validated.
       - name: Format
         run: |
           git add -A src/content src/i18n/ui
-          files=$(git diff --cached --name-only --diff-filter=AM)
+          files=$(git diff --cached --name-only --diff-filter=AM -- 'src/i18n/ui/*.json')
           if [ -n "$files" ]; then
             npx prettier --write $files
-            git add -A src/content src/i18n/ui
+            git add -A src/i18n/ui
           fi
           git status --short
 

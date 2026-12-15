@@ -199,24 +199,28 @@ export const rehypeLocalizeLinks = ({
     };
   };
   /**
-   * `href`, a link with a fragment to the translated page `kind`/`id`: kept
-   * when the anchor is one of that page's own (e.g. its table of contents),
-   * else pointed at the translated heading that matches the English one,
-   * else, when the translation cannot be matched to its English source, at
-   * `englishHref`, the English page that has the anchor.
+   * `href`, a link with a fragment to the translated page `kind`/`id`.
+   * Generated links (the table of contents, built from the translated
+   * headings) are already right. Authored links were copied from the English
+   * source and carry its anchors: they are pointed at the translated heading
+   * in the same position, or, when the translation cannot be matched to its
+   * current English source, at `englishHref`, the English page that has the
+   * anchor.
    */
-  const localizeFragment = (href, kind, id, locale, englishHref) => {
+  const localizeFragment = (
+    href,
+    { kind, id, locale, englishHref, authored }
+  ) => {
+    if (!authored) return href;
     const hash = href.indexOf("#");
     const anchor = safeDecode(href.slice(hash + 1));
     if (anchor === null) return href;
     const headings = pageHeadings(kind, id, locale);
-    if (headings.translated.has(anchor)) return href;
-    const translated = headings.map?.get(anchor);
-    if (translated) return `${href.slice(0, hash)}#${translated}`;
-    if (!headings.map && englishHref && headings.english.has(anchor)) {
-      return englishHref;
+    if (headings.map) {
+      const translated = headings.map.get(anchor);
+      return translated ? `${href.slice(0, hash)}#${translated}` : href;
     }
-    return href;
+    return englishHref && headings.english.has(anchor) ? englishHref : href;
   };
   return () => (tree, file) => {
     const path = String(file?.path ?? file?.history?.[0] ?? "").replace(
@@ -254,17 +258,17 @@ export const rehypeLocalizeLinks = ({
           : id === "about"
             ? "/about/"
             : null;
-    const localizeFragmentHref = href => {
+    const localizeFragmentHref = (href, authored) => {
       if (!href.includes("#")) return href;
       if (href.startsWith("#")) {
         return typeof id === "string"
-          ? localizeFragment(
-              href,
+          ? localizeFragment(href, {
               kind,
               id,
               locale,
-              ownEnglish && `${ownEnglish}${href}`
-            )
+              englishHref: ownEnglish && `${ownEnglish}${href}`,
+              authored,
+            })
           : href;
       }
       const target = href.match(
@@ -274,13 +278,13 @@ export const rehypeLocalizeLinks = ({
       const targetId = target[3] ?? safeDecode(target[2]);
       if (targetId === null) return href;
       // The English page: the same path without the locale, query and hash.
-      return localizeFragment(
-        href,
-        target[2] ? "post" : "page",
-        targetId,
+      return localizeFragment(href, {
+        kind: target[2] ? "post" : "page",
+        id: targetId,
         locale,
-        `${target[1]}${target[4]}`
-      );
+        englishHref: `${target[1]}${target[4]}`,
+        authored,
+      });
     };
     const tags = localeTags[locale];
     const hasTag = tag => !tags || tags.has(tag);
@@ -288,8 +292,11 @@ export const rehypeLocalizeLinks = ({
       if (node.type === "element" && node.tagName === "a") {
         const href = node.properties?.href;
         if (typeof href === "string") {
+          // Links written in the Markdown (or its raw HTML) have a source
+          // position; generated ones, such as the table of contents, do not.
           node.properties.href = localizeFragmentHref(
-            localizeHref(href, locale, hasPost, hasTag)
+            localizeHref(href, locale, hasPost, hasTag),
+            Boolean(node.position)
           );
         }
       }

@@ -118,16 +118,20 @@ export const analyzeMarkdown = body => {
   };
   walk(tree, node => {
     if (node.type === "code") {
-      facts.code.push({ lang: (node.lang ?? "").toLowerCase(), value: node.value });
+      facts.code.push({
+        lang: (node.lang ?? "").toLowerCase(),
+        // The fence line as written: language tag and metadata (title=...).
+        fence: `${node.lang ?? ""} ${node.meta ?? ""}`,
+        value: node.value,
+      });
     } else if (node.type === "inlineCode") facts.inline.push(node.value);
     else if (node.type === "heading") facts.headings.push(node.depth);
     else if (node.type === "text") facts.textLength += node.value.length;
   });
-  // Code that Markdown itself produced; any other <pre>/<code> is raw HTML.
-  const markdownCode = new Set([
-    ...facts.code.map(block => block.value),
-    ...facts.inline,
-  ]);
+  // Every rendered <code>/<pre> text but inline code (compared on its own,
+  // as a set): fenced blocks match one to one, so a raw HTML sample that
+  // repeats one of them still counts.
+  const inlineCode = new Set(facts.inline);
   facts.rawCode = [];
   walk(toHtml.runSync(tree), node => {
     if (node.type === "raw") facts.elements.push({ tag: "#raw", props: [] });
@@ -138,7 +142,7 @@ export const analyzeMarkdown = body => {
       (node.tagName === "pre" && !hasDescendant(node, "code"))
     ) {
       const text = textOf(node).replace(/\n$/, "");
-      if (!markdownCode.has(text)) facts.rawCode.push(text);
+      if (!inlineCode.has(text)) facts.rawCode.push(text);
     }
     const properties = node.properties ?? {};
     facts.elements.push({
@@ -227,7 +231,8 @@ export const validateBody = (body, sourceBody, locale) => {
     // Code is never translated: every block, comments included, is the source's.
     const same = (a, b) => a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n");
     source.code.forEach((block, i) => {
-      if (!same(translated.code[i].value, block.value)) {
+      const other = translated.code[i];
+      if (other.fence !== block.fence || !same(other.value, block.value)) {
         errors.add(`code block ${i + 1} differs from the source (code must be copied exactly)`);
       }
     });
