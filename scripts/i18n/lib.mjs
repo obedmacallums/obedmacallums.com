@@ -137,9 +137,42 @@ export const readTargetHash = (root, kind, target) => {
 
 const KIND_ORDER = { ui: 0, page: 1, post: 2 };
 
+/** Locale settings from src/i18n/locales.json, or {}. */
+const localeSettings = root => {
+  const path = join(root, "src/i18n/locales.json");
+  return existsSync(path) ? JSON.parse(readText(path)).locales ?? {} : {};
+};
+
+/**
+ * True when a published translation no longer passes the current validation,
+ * for example one made before code had to be copied exactly. Its source is
+ * unchanged, so only this check sends it back to the translator.
+ */
+const failsValidation = (root, source, target, locale, settings) => {
+  try {
+    const content = readText(join(root, target));
+    if (
+      source.kind !== "ui" &&
+      parseFrontmatter(content).data.translationOf !== source.id
+    ) {
+      return true;
+    }
+    const errors = validateTranslation(
+      { kind: source.kind, locale },
+      content,
+      readText(join(root, source.path)),
+      { tocHeading: settings[locale]?.tocHeading, stamped: true }
+    );
+    return errors.length > 0;
+  } catch {
+    return true;
+  }
+};
+
 /**
  * Translations to (re)generate and translations to delete.
- * Pending: missing target or stale sourceHash; drafts never; ui, then pages,
+ * Pending: missing target, stale sourceHash, or a target that fails the
+ * current validation; drafts never; ui, then pages,
  * then posts newest first, at most `maxPosts` posts per locale.
  * Orphans: locale markdown files whose source is gone or a draft.
  */
@@ -151,13 +184,21 @@ export const findWork = ({ root, locales, maxPosts }) => {
       (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || b.date - a.date
     );
 
+  const settings = localeSettings(root);
   const pending = [];
   for (const locale of locales) {
     let posts = 0;
     for (const source of sources) {
       const target = targetPath(source.kind, source.id, locale);
-      if (readTargetHash(root, source.kind, target) === source.hash) continue;
-      if (source.kind === "post" && posts++ >= maxPosts) continue;
+      // Past the post cap nothing more is queued, so skip the checks.
+      if (source.kind === "post" && posts >= maxPosts) continue;
+      if (
+        readTargetHash(root, source.kind, target) === source.hash &&
+        !failsValidation(root, source, target, locale, settings)
+      ) {
+        continue;
+      }
+      if (source.kind === "post") posts++;
       pending.push({
         locale,
         kind: source.kind,
@@ -204,7 +245,11 @@ const parseMarkdown = text => {
   return { data: parsed.data, body: parsed.content };
 };
 
-const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) => {
+const validateMarkdown = (
+  content,
+  sourceContent,
+  { tocHeading, locale, stamped = false } = {}
+) => {
   let translated;
   try {
     translated = parseMarkdown(content);
@@ -225,11 +270,14 @@ const validateMarkdown = (content, sourceContent, { tocHeading, locale } = {}) =
     }
   }
   for (const field of Object.keys(data)) {
+    if (stamped && STAMP_KEYS.includes(field)) continue;
     if (field === "slug") errors.push("slug must not be set in a translation");
     else if (!(field in source.data)) errors.push(`${field} is not in the source`);
   }
   for (const field of Object.keys(source.data)) {
     if (TRANSLATED_FIELDS.includes(field) || field === "slug") continue;
+    // Stamping overwrites these, so the source's values are never kept.
+    if (STAMP_KEYS.includes(field)) continue;
     if (normalize(data[field]) !== normalize(source.data[field])) {
       errors.push(`${field} must be copied unchanged from the source`);
     }

@@ -1,7 +1,8 @@
 name: Translate and deploy to GitHub Pages
 
 # English is the only source language. On every push to main this workflow:
-#   1. detects missing/stale es & pt translations (scripts/i18n/stale.mjs),
+#   1. detects missing, stale or no-longer-valid es & pt translations
+#      (scripts/i18n/stale.mjs),
 #   2. translates them with Claude Opus (one job per locale),
 #   3. validates, stamps and commits them directly to main,
 #   4. builds and deploys the site.
