@@ -99,18 +99,30 @@ const mdastText = node =>
     : (node.children ?? []).map(mdastText).join("");
 
 /**
- * The anchors remark-toc links to for each Markdown heading, in order
- * (github-slugger over the heading's Markdown text, raw HTML tags included,
- * after smartypants as in Astro); they differ from the rendered ids when a
- * heading holds inline HTML such as <kbd>.
+ * remark-toc's anchor for each Markdown heading → the id Astro renders for
+ * that heading in a translation (raw HTML headings included). remark-toc
+ * slugs the Markdown text, raw tags such as <kbd> included; Astro slugs the
+ * rendered text. Headings are paired by their source position.
  */
-export const tocAnchors = body => {
-  const slugger = new GithubSlugger();
-  const anchors = [];
-  walk(astroMarkdown.runSync(astroMarkdown.parse(body)), node => {
-    if (node.type === "heading") anchors.push(slugger.slug(mdastText(node)));
+export const tocTargets = body => {
+  const mdast = astroMarkdown.runSync(astroMarkdown.parse(body));
+  const tocSlugger = new GithubSlugger();
+  const tocAt = new Map();
+  walk(mdast, node => {
+    if (node.type === "heading") {
+      tocAt.set(node.position?.start.offset, tocSlugger.slug(mdastText(node)));
+    }
   });
-  return anchors;
+  const slugger = new GithubSlugger();
+  const targets = new Map();
+  walk(toHtml.runSync(mdast), node => {
+    if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) return;
+    const explicit = node.properties?.id;
+    const id = typeof explicit === "string" ? explicit : slugger.slug(textOf(node));
+    const anchor = node.position && tocAt.get(node.position.start.offset);
+    if (anchor !== undefined) targets.set(anchor, id);
+  });
+  return targets;
 };
 
 /** Every id and name attribute a Markdown body renders (raw HTML included). */
@@ -291,15 +303,22 @@ export const validateBody = (body, sourceBody, locale) => {
     }
   }
 
-  // Every link and image keeps its element, attribute and number of uses.
-  // In-page anchors too: the build points them at the translated headings.
+  // Every link and image keeps its element, attribute and place in the
+  // sequence of links. In-page anchors too: the build maps them to the
+  // translated headings.
   const keyed = (facts, strip) =>
     facts.urls.map(({ where, url }) => `${where} ${strip ? stripLocale(url, locale) : url}`);
-  for (const item of missingFrom(keyed(translated, true), keyed(source, false))) {
-    errors.add(`link not in the source: ${item.slice(0, 140)}`);
-  }
-  for (const item of missingFrom(keyed(source, false), keyed(translated, true))) {
-    errors.add(`link dropped from the source: ${item.slice(0, 140)}`);
+  const translatedLinks = keyed(translated, true);
+  const sourceLinks = keyed(source, false);
+  const added = missingFrom(translatedLinks, sourceLinks);
+  const dropped = missingFrom(sourceLinks, translatedLinks);
+  for (const item of added) errors.add(`link not in the source: ${item.slice(0, 140)}`);
+  for (const item of dropped) errors.add(`link dropped from the source: ${item.slice(0, 140)}`);
+  if (!added.length && !dropped.length) {
+    const at = sourceLinks.findIndex((item, i) => item !== translatedLinks[i]);
+    if (at !== -1) {
+      errors.add(`links are in a different order than in the source (at ${sourceLinks[at].slice(0, 120)})`);
+    }
   }
 
   if (

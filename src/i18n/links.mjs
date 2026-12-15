@@ -13,7 +13,7 @@ import {
 import {
   explicitAnchors,
   headingIds,
-  tocAnchors,
+  tocTargets,
 } from "../../scripts/i18n/markdown.mjs";
 
 const LOCALIZED_ROUTES = /^\/(posts|tags|archives|search|about)(\/|$)/;
@@ -166,12 +166,8 @@ export const rehypeLocalizeLinks = ({
       // Every anchor of the page: heading ids and explicit id/name attributes.
       const anchors = new Set([...headings, ...explicitAnchors(content)]);
       // Table of contents anchor → rendered heading id (they differ for
-      // headings with inline HTML), when every heading lines up.
-      const toc = tocAnchors(content);
-      const tocMap =
-        toc.length === headings.length
-          ? new Map(toc.map((anchor, i) => [anchor, headings[i]]))
-          : new Map();
+      // headings with inline HTML).
+      const tocMap = translated ? tocTargets(content) : new Map();
       const value = { data, hash: sha256(text), headings, anchors, tocMap };
       cache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, value });
       return value;
@@ -278,13 +274,15 @@ export const rehypeLocalizeLinks = ({
             : null;
     const localizeFragmentHref = (href, authored) => {
       if (!href.includes("#")) return href;
-      if (href.startsWith("#")) {
+      // This page: `#x`, or relative to its own route (`./#x`, `.#x`).
+      if (/^(?:\.\/?)?#/.test(href)) {
+        const fragment = href.slice(href.indexOf("#"));
         return typeof id === "string"
           ? localizeFragment(href, {
               kind,
               id,
               locale,
-              englishHref: ownEnglish && `${ownEnglish}${href}`,
+              englishHref: ownEnglish && `${ownEnglish}${fragment}`,
               authored,
             })
           : href;

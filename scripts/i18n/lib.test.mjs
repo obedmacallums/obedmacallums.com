@@ -1082,3 +1082,28 @@ test("generated TOC links point at the ids Astro renders for headings with inlin
   );
   assert.equal(out.children[0].properties.href, "#pulsa-enter");
 });
+
+test("links keep their order: swapped destinations are rejected", () => {
+  const src = srcWith("See [setup](#setup) and [usage](#usage).\n\n## Setup\n\n## Usage");
+  const es = withBody(goodEs, "Ver [configuración](#usage) y [uso](#setup).\n\n## Configuración\n\n## Uso");
+  assert.match(validateTranslation(mdItem, es, src, opts).join(), /order/);
+});
+
+test("relative same-page fragment links are mapped too", () => {
+  assert.deepEqual(fragmentRun(fragmentSetup(), ["./#empty-values", ".#setup"]), ["./#valores-vacíos", ".#configuración"]);
+});
+
+test("TOC links are corrected even when the page also has raw HTML headings", () => {
+  const en = "---\ntitle: K\n---\n\n<h2>Intro</h2>\n\n## Press <kbd>Enter</kbd>\n";
+  write("src/content/blog/kbd2.md", en);
+  write("src/content/blog/es/kbd2.md", `---\ntitle: K\ntranslationOf: "kbd2"\nsourceHash: "${sha256(en)}"\n---\n\n<h2>Intro</h2>\n\n## Pulsa <kbd>Enter</kbd>\n`);
+  const out = rehypeLocalizeLinks({
+    root,
+    locales: ["es"],
+    englishSource: (kind, id) => (id === "kbd2" ? join(root, "src/content/blog/kbd2.md") : undefined),
+  })()(
+    { type: "root", children: [{ type: "element", tagName: "a", properties: { href: "#pulsa-kbdenterkbd" }, children: [] }] },
+    { path: join(root, "src/content/blog/es/kbd2.md"), data: { astro: { frontmatter: { translationOf: "kbd2" } } } }
+  );
+  assert.equal(out.children[0].properties.href, "#pulsa-enter");
+});
