@@ -30,6 +30,8 @@
   "pagination.label": "Pagination",
   "pagination.prev": "Prev",
   "pagination.next": "Next",
+  "pagination.prevLabel": "Previous page",
+  "pagination.nextLabel": "Next page",
   "breadcrumb.postsPage": "Posts (page {page})",
   "breadcrumb.page": "(page {page})",
   "post.goBack": "Go back",
