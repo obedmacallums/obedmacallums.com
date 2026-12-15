@@ -148,6 +148,7 @@ The following blog posts are currently published on the site (not in draft statu
 • Agent Skills Meet MCP: Exposing Your Python Tools as Reusable Skills
 • Point Cloud Foundation Models: Fine-tuning Sonata and Utonia for Segmentation
 • Training Gaussian Splats from LiDAR with gsplat
+• Feed-Forward 3D Reconstruction with Depth Anything 3: From Photos to Point Clouds
 
 ## Internationalization (en / es / pt)
 
