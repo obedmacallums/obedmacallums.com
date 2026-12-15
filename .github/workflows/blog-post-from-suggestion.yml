@@ -334,6 +334,10 @@ jobs:
           POST_TITLE: ${{ steps.post.outputs.title }}
           CHECKS: ${{ steps.claude.outputs.structured_output }}
           REVIEW: ${{ steps.review.outputs.structured_output }}
+          # GitHub retiene los workflows de los PR que abre github-actions[bot]
+          # hasta que alguien los aprueba. Con un token del dueño corren solos.
+          # Fine-grained token: solo este repo, "Pull requests: Read and write".
+          PR_TOKEN: ${{ secrets.BLOG_PR_TOKEN || github.token }}
         run: |
           branch="post/${POST_SLUG}"
           if git ls-remote --exit-code --heads origin "$branch" > /dev/null 2>&1; then
@@ -390,7 +394,7 @@ jobs:
             echo "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
           } > "$body_file"
 
-          pr_url=$(gh pr create --base main --head "$branch" \
+          pr_url=$(GH_TOKEN="$PR_TOKEN" gh pr create --base main --head "$branch" \
             --title "add: new blog post — ${POST_TITLE}" \
             --body-file "$body_file")
 
