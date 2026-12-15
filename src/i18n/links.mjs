@@ -2,7 +2,7 @@
 // reference: a link to another post points to its translation only when that
 // translation is published, otherwise to the English post (never to a 404).
 // Plain JS so astro.config.ts and the node:test suite can both import it.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import rehypeRaw from "rehype-raw";
 import {
@@ -19,6 +19,15 @@ const LOCALIZED_ROUTES = /^\/(posts|tags|archives|search|about)(\/|$)/;
  * whether post `slug` is published in `locale`; `hasTag(tag)` whether the
  * tag has a page in `locale`.
  */
+/** decodeURIComponent, or null for a malformed escape. */
+const safeDecode = text => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return null;
+  }
+};
+
 export const localizeHref = (href, locale, hasPost, hasTag = () => true) => {
   if (
     typeof href !== "string" ||
@@ -40,12 +49,15 @@ export const localizeHref = (href, locale, hasPost, hasTag = () => true) => {
   if (post) {
     // Listing pages differ per locale: keep the English one.
     if (/^\d+$/.test(post[1])) return english;
-    if (!hasPost(decodeURIComponent(post[1]))) return english;
+    if (!hasPost(safeDecode(post[1]))) return english;
   }
   // A tag page exists per locale, its later pages may not: keep those English.
   if (/^\/tags\/[^/]+\/.+/.test(path)) return english;
   const tag = path.match(/^\/tags\/([^/]+)\/?$/);
-  if (tag && !hasTag(decodeURIComponent(tag[1]))) return english;
+  if (tag) {
+    const name = safeDecode(tag[1]);
+    if (name === null || !hasTag(name)) return english;
+  }
   return `${prefix}${path}${rest}`;
 };
 
@@ -166,20 +178,27 @@ export const rehypeLocalizeLinks = ({
       translated.data.sourceHash !== english.hash ||
       english.headings.length !== translated.headings.length
     ) {
-      return new Map();
+      return null;
     }
     return new Map(
       english.headings.map((anchor, i) => [anchor, translated.headings[i]])
     );
   };
-  const localizeFragment = (href, map) => {
+  /** The English URL of a post or page (where unverifiable anchors go). */
+  const englishUrl = (kind, id) =>
+    kind === "post" ? `/posts/${id}/` : `/${id}/`;
+  /**
+   * `href` (a link to the translated page `kind`/`id`, with a fragment)
+   * pointed at the translated heading; when the translation cannot be
+   * matched to its English source, at the English page instead, whose
+   * anchors are the ones the link was written for.
+   */
+  const localizeFragment = (href, kind, id, locale) => {
     const hash = href.indexOf("#");
-    if (hash === -1) return href;
-    let anchor = href.slice(hash + 1);
-    try {
-      anchor = decodeURIComponent(anchor);
-    } catch {
-      return href;
+    const anchor = safeDecode(href.slice(hash + 1));
+    const map = fragmentMap(kind, id, locale);
+    if (!map || anchor === null) {
+      return `${englishUrl(kind, id)}${href.slice(hash)}`;
     }
     const translated = map.get(anchor);
     return translated ? `${href.slice(0, hash)}#${translated}` : href;
@@ -201,29 +220,34 @@ export const rehypeLocalizeLinks = ({
     // parsed into elements first, as the browser would, then sanitized.
     tree = rehypeRaw()(tree, file) ?? tree;
     sanitize(tree);
-    const hasPost = slug =>
-      isPublished(slug) &&
-      existsSync(join(root, "src/content/blog", locale, `${slug}.md`));
+    const hasPost = slug => {
+      if (slug === null || !isPublished(slug)) return false;
+      try {
+        return statSync(
+          join(root, "src/content/blog", locale, `${slug}.md`)
+        ).isFile();
+      } catch {
+        return false;
+      }
+    };
     const localizeFragmentHref = href => {
       if (!href.includes("#")) return href;
       if (href.startsWith("#")) {
         return typeof id === "string"
-          ? localizeFragment(href, fragmentMap(kind, id, locale))
+          ? localizeFragment(href, kind, id, locale)
           : href;
       }
       const target = href.match(
         new RegExp(`^/${locale}/(?:posts/([^?#]+?)|(about))/?(?:[?#]|$)`)
       );
       if (!target) return href;
-      let targetId = target[2];
-      try {
-        targetId ??= decodeURIComponent(target[1]);
-      } catch {
-        return href;
-      }
+      const targetId = target[2] ?? safeDecode(target[1]);
+      if (targetId === null) return href;
       return localizeFragment(
         href,
-        fragmentMap(target[1] ? "post" : "page", targetId, locale)
+        target[1] ? "post" : "page",
+        targetId,
+        locale
       );
     };
     const tags = localeTags[locale];

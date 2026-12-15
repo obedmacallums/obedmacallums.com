@@ -141,7 +141,7 @@ jobs:
             --output-format stream-json --verbose \
             < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/claude.jsonl" || status=$?
           # The last result line is the session's own; earlier ones are subagents'.
-          jq -rs 'map(select(.type == "result")) | last // {}
+          jq -nrR '[inputs | fromjson? | select(.type == "result")] | last // {}
             | "result: \(.subtype // "none") is_error=\(.is_error // "n/a") turns=\(.num_turns // "n/a") cost_usd=\(.total_cost_usd // "n/a")\n\(.result // "" | tostring | .[0:500])"' \
             "$RUNNER_TEMP/claude.jsonl" || true
           # Whatever was written is still collected and validated; an early
@@ -154,9 +154,9 @@ jobs:
         if: always()
         run: |
           [ -s "$RUNNER_TEMP/claude.jsonl" ] || exit 0
-          jq -rs 'map(select(.type == "result")) | last // {} | .permission_denials // []
+          jq -nrR '[inputs | fromjson? | select(.type == "result")] | last // {} | .permission_denials // []
             | if length == 0 then "No permission denials"
-              else .[] | "::warning title=Permission denied to Claude::\(.tool_name): \(.tool_input | tostring | .[0:300])"
+              else .[] | "::warning title=Permission denied to Claude::\(.tool_name)"
               end' "$RUNNER_TEMP/claude.jsonl" || true
 
       # A summary only (tools used and on which paths, tool errors, the
@@ -247,6 +247,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      # Python code blocks are checked with Python's own tokenizer and ast.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
 
       - name: Install dependencies
         run: npm ci

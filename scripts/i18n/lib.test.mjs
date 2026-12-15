@@ -1015,8 +1015,11 @@ test("fragment links map nested slugs", () => {
   ]);
 });
 
-test("fragment links of a stale translation are not mapped", () => {
-  assert.deepEqual(fragmentRun(fragmentSetup({ hash: "0".repeat(64) }), ["#empty-values"]), ["#empty-values"]);
+test("fragment links into a stale translation lead to the English page", () => {
+  assert.deepEqual(
+    fragmentRun(fragmentSetup({ hash: "0".repeat(64) }), ["#empty-values", "/posts/guides/setup/#setup", "/posts/guides/setup/"]),
+    ["/posts/guides/setup/#empty-values", "/posts/guides/setup/#setup", "/es/posts/guides/setup/"]
+  );
 });
 
 test("fragment links are not mapped without translationOf", () => {
@@ -1026,5 +1029,42 @@ test("fragment links are not mapped without translationOf", () => {
 test("unreadable fragment targets keep the link", () => {
   const plugin = fragmentSetup();
   mkdirSync(join(root, "src/content/pages/es/about.md"), { recursive: true });
-  assert.deepEqual(fragmentRun(plugin, ["/about/#intro", "#100%"]), ["/es/about/#intro", "#100%"]);
+  assert.deepEqual(fragmentRun(plugin, ["/about/#intro", "/posts/bad%ZZ/#x", "/tags/bad%ZZ/"]), [
+    "/about/#intro",
+    "/posts/bad%ZZ/#x",
+    "/tags/bad%ZZ/",
+  ]);
+});
+
+test("headingIds counts only Markdown headings, like Astro", () => {
+  assert.deepEqual(headingIds("<h2>Setup</h2>\n\n## Setup\n\n## Use <kbd>Ctrl</kbd>"), ["setup", "use-ctrl"]);
+});
+
+test("triple-quoted string whitespace and bytes docstrings are code", () => {
+  assert.match(pyCheck('x = """a \nb"""', 'x = """a\nb"""'), /code block/);
+  assert.match(pyCheck('x = """a\n\nb"""', 'x = """a\nb"""'), /code block/);
+  assert.match(pyCheck('b"Documentation"\nx = 1', 'b"Documentación"\nx = 1'), /code block/);
+  assert.match(pyCheck('"Documentation"\nx = 1', '"""Unterminated\nx = 1'), /code block/);
+});
+
+test("nested f-string quotes cannot hide code changes", () => {
+  assert.match(pyCheck('x = f"{ "#" + "A" }"', 'x = f"{ "#" + "B" }"'), /code block/);
+});
+
+test("Python docstrings found by the parser may be translated", () => {
+  assert.doesNotMatch(pyCheck('class A: """Old"""', 'class A: """Viejo"""'), /code block/);
+  assert.doesNotMatch(pyCheck('def f():\n    """Old"""; x = 1', 'def f():\n    """Viejo"""; x = 1'), /code block/);
+  assert.doesNotMatch(pyCheck('def f():\n\t("Old"\n\t " text")', 'def f():\n\t("Viejo"\n\t " texto")'), /code block/);
+  assert.match(pyCheck('def f():\n    """Old"""; x = 1', 'def f():\n    """Viejo"""; x = 2'), /code block/);
+});
+
+test("comment markers inside strings are code in every language", () => {
+  const block = (lang, code) => `\`\`\`${lang}\n${code}\n\`\`\``;
+  const check = (lang, a, b) =>
+    validateTranslation(mdItem, withBody(goodEs, block(lang, b)), srcWith(block(lang, a)), opts).join();
+  assert.match(check("js", 'const s = "/* old */";', 'const s = "/* new */";'), /code block/);
+  assert.match(check("yaml", 'key: "a # b"', 'key: "a # c"'), /code block/);
+  assert.match(check("js", "const s = `a \n\nb`;", "const s = `a\nb`;"), /code block/);
+  assert.doesNotMatch(check("js", "// note\nconst a = 1; /* why */\n", "// nota\n// más\nconst a = 1; /* por qué */\n"), /code block/);
+  assert.doesNotMatch(check("yaml", "name: it's # owner\nport: 80 # http", "name: it's # owner\nport: 80 # http interno"), /code block/);
 });

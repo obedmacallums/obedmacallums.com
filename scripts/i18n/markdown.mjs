@@ -2,6 +2,8 @@
 // trees Astro renders (remark-parse + remark-gfm → remark-rehype → rehype-raw),
 // so what is validated is exactly what gets published: no regex guesses about
 // where code, HTML or links start and end.
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
@@ -16,6 +18,7 @@ const astroMarkdown = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkSmartypants);
+const markdownHast = unified().use(remarkRehype, { allowDangerousHtml: true });
 const toHtml = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeRaw);
@@ -77,7 +80,8 @@ export const headingIds = body => {
   const slugger = new GithubSlugger();
   const ids = [];
   const mdast = astroMarkdown.runSync(astroMarkdown.parse(body));
-  walk(toHtml.runSync(mdast), node => {
+  // Without rehype-raw, as in Astro: headings written as raw HTML get no id.
+  walk(markdownHast.runSync(mdast), node => {
     if (node.type !== "element" || !/^h[1-6]$/.test(node.tagName)) return;
     const explicit = node.properties?.id;
     if (typeof explicit === "string") {
@@ -224,206 +228,164 @@ const MARKUP_COMMENTS = new Set(["html", "xml", "svg", "vue", "svelte", "astro",
 
 // String delimiters per language, so comment markers inside strings stay code.
 const JS_LIKE = new Set(["js", "javascript", "mjs", "cjs", "jsx", "ts", "typescript", "tsx", "astro"]);
+const YAML = new Set(["yaml", "yml"]);
 const quotesFor = lang => {
-  if (PYTHON.has(lang)) return { chars: ['"', "'"], triple: true };
-  if (JS_LIKE.has(lang)) return { chars: ['"', "'", "`"], triple: false };
-  if (lang === "rust" || lang === "rs") return { chars: ['"'], triple: false };
-  if (SLASH_COMMENTS.has(lang) || DASH_COMMENTS.has(lang)) {
-    return { chars: ['"', "'"], triple: false };
-  }
+  if (JS_LIKE.has(lang)) return ['"', "'", "`"];
+  if (lang === "rust" || lang === "rs") return ['"'];
+  if (SLASH_COMMENTS.has(lang) || DASH_COMMENTS.has(lang)) return ['"', "'"];
+  if (YAML.has(lang) || ["css", "scss", "less", "toml"].includes(lang)) return ['"', "'"];
   if (["bash", "sh", "shell", "zsh", "ruby", "rb", "perl", "r", "powershell", "ps1"].includes(lang)) {
-    return { chars: ['"', "'"], triple: false };
+    return ['"', "'"];
   }
-  return { chars: [], triple: false }; // yaml, ini, text, console...: no string tracking
+  return []; // ini, text, console...: no string tracking
 };
 
 /**
- * Removes line comments that start with one of `markers` (at line start or
- * after whitespace), skipping anything inside string literals.
+ * Removes the comments of a language outside its string literals: line
+ * comments that start with one of `markers` (at line start or after
+ * whitespace) and `blocks` ([open, close] pairs). Only what a comment took
+ * goes: the comment, the spaces before it on its line, and its line when
+ * nothing else is left there. Everything else, blank lines and spaces inside
+ * strings included, stays exactly as it is.
  */
-const stripLineComments = (code, markers, quotes) => {
+const stripComments = (code, { markers, blocks, quotes, yaml }) => {
   let out = "";
   let inString = null; // the closing delimiter while inside a string
+  let lostComment = false; // the current line had a comment removed
   let i = 0;
+  const lineStart = () => out.lastIndexOf("\n") + 1;
+  const removeComment = () => {
+    out = out.replace(/[ \t]*$/, "");
+    lostComment = true;
+  };
+  const newline = () => {
+    if (lostComment && out.slice(lineStart()).trim() === "") {
+      out = out.slice(0, lineStart());
+    } else out += "\n";
+    lostComment = false;
+  };
   while (i < code.length) {
     const ch = code[i];
     if (inString) {
-      if (inString.length === 3 && code.startsWith(inString, i)) {
-        out += inString;
-        i += 3;
-        inString = null;
-      } else if (inString.length === 1 && ch === "\\") {
+      if (ch === "\\" && !yaml) {
         out += code.slice(i, i + 2);
         i += 2;
-      } else {
-        if ((inString.length === 1 && ch === inString) || (ch === "\n" && inString !== "`" && inString.length === 1)) {
-          inString = null;
-        }
-        out += ch;
-        i++;
+        continue;
       }
+      if (ch === inString || (ch === "\n" && inString !== "`")) inString = null;
+      if (ch === "\n") newline();
+      else out += ch;
+      i++;
       continue;
     }
-    const triple = quotes.triple ? ['"""', "'''"].find(q => code.startsWith(q, i)) : undefined;
-    if (triple) {
-      inString = triple;
-      out += triple;
-      i += 3;
+    if (ch === "\n") {
+      newline();
+      i++;
       continue;
     }
-    if (quotes.chars.includes(ch)) {
+    // In YAML a quote opens a string only where a scalar starts.
+    const opensString =
+      quotes.includes(ch) && (!yaml || /(^|[:\-[{,?]\s*|^\s*)$/.test(out.slice(lineStart())));
+    if (opensString) {
       inString = ch;
       out += ch;
       i++;
       continue;
     }
+    const block = blocks.find(([open]) => code.startsWith(open, i));
+    if (block) {
+      const end = code.indexOf(block[1], i + block[0].length);
+      const skipped = code.slice(i, end === -1 ? code.length : end + block[1].length);
+      removeComment();
+      // The lines a block comment spans are gone; its own line stays open.
+      i += skipped.length;
+      continue;
+    }
     const atBoundary = i === 0 || /\s/.test(code[i - 1]);
     const marker =
-      atBoundary &&
-      markers.find(m => code.startsWith(m, i) && !(m === "#" && code[i + 1] === "!"));
+      atBoundary && markers.find(m => code.startsWith(m, i) && !(m === "#" && code[i + 1] === "!"));
     if (marker) {
       const end = code.indexOf("\n", i);
+      removeComment();
       i = end === -1 ? code.length : end;
       continue;
     }
     out += ch;
     i++;
   }
+  if (lostComment && out.slice(lineStart()).trim() === "") out = out.slice(0, lineStart());
   return out;
 };
 
 // ---------- Python ----------
 
-const STRING_PREFIX = /^(?:[rRuUfFbBtT]|[rR][bBfFtT]|[bBfFtT][rR])$/;
-
-/**
- * Python tokens that matter for comments and docstrings: strings (with their
- * prefix), comments, logical-line ends (newlines outside brackets, not after
- * a backslash) and every other significant token, with their offsets.
- */
-const pythonTokens = code => {
-  const tokens = [];
-  let depth = 0;
-  let i = 0;
-  const push = (type, start, end) =>
-    tokens.push({ type, start, end, text: code.slice(start, end) });
-  const readString = (start, quoteAt) => {
-    const triple = ['"""', "'''"].find(q => code.startsWith(q, quoteAt));
-    const quote = triple ?? code[quoteAt];
-    let j = quoteAt + quote.length;
-    while (j < code.length) {
-      if (code[j] === "\\") j += 2;
-      else if (code.startsWith(quote, j)) {
-        j += quote.length;
-        break;
-      } else if (!triple && code[j] === "\n") break;
-      else j++;
-    }
-    const end = Math.min(j, code.length);
-    push("string", start, end);
-    return end;
-  };
-  while (i < code.length) {
-    const ch = code[i];
-    if (ch === "#") {
-      const end = code.indexOf("\n", i);
-      push("comment", i, end === -1 ? code.length : end);
-      i = end === -1 ? code.length : end;
-    } else if (ch === "\\" && code[i + 1] === "\n") {
-      i += 2;
-    } else if (ch === "\n") {
-      if (depth === 0) push("newline", i, i + 1);
-      i++;
-    } else if (/\s/.test(ch)) {
-      i++;
-    } else if (ch === '"' || ch === "'") {
-      i = readString(i, i);
-    } else if (/[A-Za-z_\u0080-￿]/.test(ch)) {
-      const name = code.slice(i).match(/^[\w\u0080-￿]+/)[0];
-      const after = i + name.length;
-      if (
-        STRING_PREFIX.test(name) &&
-        (code[after] === '"' || code[after] === "'")
-      ) {
-        i = readString(i, after);
-      } else {
-        push("name", i, after);
-        i = after;
-      }
-    } else {
-      if ("([{".includes(ch)) depth++;
-      else if (")]}".includes(ch)) depth = Math.max(0, depth - 1);
-      push("op", i, i + 1);
-      i++;
+const PYTHON_SCRIPT = fileURLToPath(new URL("./python_skeleton.py", import.meta.url));
+let python;
+/** A Python 3.8+ interpreter: $I18N_PYTHON, python3 or python. */
+const pythonCommand = () => {
+  if (python) return python;
+  const candidates = [process.env.I18N_PYTHON, "python3", "python"].filter(Boolean);
+  for (const command of candidates) {
+    try {
+      execFileSync(command, ["-c", "import sys; sys.exit(sys.version_info < (3, 8))"], {
+        stdio: "ignore",
+      });
+      python = command;
+      return python;
+    } catch {
+      // try the next one
     }
   }
-  return tokens;
-};
-
-/** A `def`, `async def` or `class` header: the line that opens its body. */
-const isDefinitionHeader = line => {
-  const first = line[0]?.text === "async" ? line[1]?.text : line[0]?.text;
-  return (first === "def" || first === "class") && line.at(-1)?.text === ":";
+  throw new Error("Python 3.8+ is needed to validate Python code blocks (set I18N_PYTHON)");
 };
 
 /**
- * Python code without comments and with docstrings replaced by `""`. A
- * docstring is a string literal that is a whole logical line and either the
- * first statement of the module or the first one after a `def`/`class`
- * header; any other string (dict values, assignments, f-strings...) is code.
+ * Skeletons of Python code blocks, in one Python run (scripts/i18n/
+ * python_skeleton.py): the token stream without comments and with real
+ * docstrings (per Python's own ast) replaced by a marker.
  */
-const stripPython = code => {
-  const tokens = pythonTokens(code);
-  const lines = [[]];
-  for (const token of tokens) {
-    if (token.type === "comment") continue;
-    if (token.type === "newline") {
-      if (lines.at(-1).length) lines.push([]);
-    } else lines.at(-1).push(token);
-  }
-  const statements = lines.filter(line => line.length);
-  const docstrings = new Set();
-  statements.forEach((line, n) => {
-    if (!line.every(t => t.type === "string")) return;
-    if (line.some(t => /^[^"']*[fFtT]/.test(t.text))) return;
-    if (n === 0 || isDefinitionHeader(statements[n - 1])) {
-      for (const t of line) docstrings.add(t);
-    }
-  });
-  let out = "";
-  let at = 0;
-  for (const token of tokens) {
-    if (token.type !== "comment" && !docstrings.has(token)) continue;
-    out += code.slice(at, token.start) + (token.type === "comment" ? "" : '""');
-    at = token.end;
-  }
-  return out + code.slice(at);
-};
+export const pythonSkeletons = values =>
+  values.length === 0
+    ? []
+    : JSON.parse(
+        execFileSync(pythonCommand(), [PYTHON_SCRIPT], {
+          input: JSON.stringify(values),
+          encoding: "utf8",
+          maxBuffer: 64 * 1024 * 1024,
+        })
+      );
 
 /**
  * A code block without what translators may translate: comments of its
- * language and Python docstrings. Indentation, strings and every other
- * character must match the source; blocks in unknown languages must match
- * exactly (except blank lines and trailing spaces).
+ * language and Python docstrings. Everything else must match the source;
+ * blocks in unknown languages must match exactly.
  */
 export const codeSkeleton = (lang, value) => {
-  let code = value.replace(/\r\n/g, "\n");
-  const lines = text =>
-    text
-      .split("\n")
-      .map(line => line.trimEnd())
-      .filter(line => line.trim() !== "")
-      .join("\n");
-  if (PYTHON.has(lang)) return lines(stripPython(code));
-  if (BLOCK_COMMENTS.has(lang)) code = code.replace(/\/\*[\s\S]*?\*\//g, "");
-  if (MARKUP_COMMENTS.has(lang)) code = code.replace(/<!--[\s\S]*?-->/g, "");
-  const markers = [
-    ...(HASH_COMMENTS.has(lang) ? ["#"] : []),
-    ...(SLASH_COMMENTS.has(lang) ? ["//"] : []),
-    ...(DASH_COMMENTS.has(lang) ? ["--"] : []),
-    ...(TEXT_BLOCKS.has(lang) ? ["# "] : []),
-  ];
-  return lines(stripLineComments(code, markers, quotesFor(lang)));
+  const code = value.replace(/\r\n/g, "\n");
+  if (PYTHON.has(lang)) return pythonSkeletons([code])[0];
+  return stripComments(code, {
+    markers: [
+      ...(HASH_COMMENTS.has(lang) ? ["#"] : []),
+      ...(SLASH_COMMENTS.has(lang) ? ["//"] : []),
+      ...(DASH_COMMENTS.has(lang) ? ["--"] : []),
+      ...(TEXT_BLOCKS.has(lang) ? ["# "] : []),
+    ],
+    blocks: [
+      ...(BLOCK_COMMENTS.has(lang) ? [["/*", "*/"]] : []),
+      ...(MARKUP_COMMENTS.has(lang) ? [["<!--", "-->"]] : []),
+    ],
+    quotes: quotesFor(lang),
+    yaml: YAML.has(lang),
+  });
+};
+
+/** Skeletons of many blocks; Python ones in a single Python run. */
+const codeSkeletons = blocks => {
+  const python = pythonSkeletons(
+    blocks.filter(b => PYTHON.has(b.lang)).map(b => b.value.replace(/\r\n/g, "\n"))
+  );
+  let next = 0;
+  return blocks.map(b => (PYTHON.has(b.lang) ? python[next++] : codeSkeleton(b.lang, b.value)));
 };
 
 // ---------- validation ----------
@@ -492,9 +454,9 @@ export const validateBody = (body, sourceBody, locale) => {
   if (!sameShape) {
     errors.add("code blocks differ from the source (count or languages)");
   } else {
+    const skeletons = codeSkeletons([...source.code, ...translated.code]);
     source.code.forEach((block, i) => {
-      const other = translated.code[i];
-      if (codeSkeleton(other.lang, other.value) !== codeSkeleton(block.lang, block.value)) {
+      if (skeletons[i] !== skeletons[source.code.length + i]) {
         errors.add(`code block ${i + 1} differs from the source (only comments may change)`);
       }
     });
