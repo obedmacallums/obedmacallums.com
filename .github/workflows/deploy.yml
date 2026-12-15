@@ -132,25 +132,41 @@ jobs:
             echo "Nothing to translate"
             exit 0
           fi
+          status=0
           claude -p \
             --model claude-opus-5-5 \
             --permission-mode acceptEdits \
             --allowedTools "Read,Write,Edit,Glob,Grep" \
             --disallowedTools "Bash,WebFetch,WebSearch,NotebookEdit" \
             --output-format stream-json --verbose \
-            < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/claude.jsonl"
-          jq -r 'select(.type == "result")
-            | "result: \(.subtype) turns=\(.num_turns) cost_usd=\(.total_cost_usd // "n/a")"' \
-            "$RUNNER_TEMP/claude.jsonl"
+            < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/claude.jsonl" || status=$?
+          # The last result line is the session's own; earlier ones are subagents'.
+          jq -rs 'map(select(.type == "result")) | last // {}
+            | "result: \(.subtype // "none") is_error=\(.is_error // "n/a") turns=\(.num_turns // "n/a") cost_usd=\(.total_cost_usd // "n/a")\n\(.result // "" | tostring | .[0:500])"' \
+            "$RUNNER_TEMP/claude.jsonl" || true
+          # Whatever was written is still collected and validated; an early
+          # exit only means some targets may be missing (retried next run).
+          if [ "$status" -ne 0 ]; then
+            echo "::warning title=Claude exited with code $status::Some translations may be missing; see the claude-log artifact."
+          fi
 
       - name: Permissions denied to Claude
         if: always()
         run: |
           [ -s "$RUNNER_TEMP/claude.jsonl" ] || exit 0
-          jq -r 'select(.type == "result") | .permission_denials // []
+          jq -rs 'map(select(.type == "result")) | last // {} | .permission_denials // []
             | if length == 0 then "No permission denials"
               else .[] | "::warning title=Permission denied to Claude::\(.tool_name): \(.tool_input | tostring | .[0:300])"
               end' "$RUNNER_TEMP/claude.jsonl" || true
+
+      - name: Upload Claude log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-log-${{ matrix.locale }}
+          path: ${{ runner.temp }}/claude.jsonl
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Collect translations
         if: always()
