@@ -11,19 +11,19 @@ tags:
   - 3d
   - icp
   - registration
-description: "Um guia completo sobre registro de nuvens de pontos usando Open3D em Python. Conheça o ICP (Iterative Closest Point), o registro global com RANSAC e features FPFH, e como montar um pipeline de registro completo para alinhar dados 3D."
+description: "Um guia completo sobre registro de nuvens de pontos usando Open3D em Python. Aprenda sobre ICP (Iterative Closest Point), registro global com RANSAC e features FPFH, e como construir um pipeline de registro completo para alinhar dados 3D."
 translationOf: "point-cloud-registration-open3d"
 sourceHash: "37d93b11dc0b31af8f05a35da68551343b0f0878d39033ea076c2220bd03abcd"
-translatedAt: "2026-12-15T01:51:35.768Z"
+translatedAt: "2026-12-15T12:59:33.696Z"
 ---
 
-O **registro de nuvens de pontos** é o processo de alinhar duas ou mais nuvens de pontos em um sistema de coordenadas comum. Essa é uma tarefa fundamental em visão computacional 3D, com aplicações que vão da reconstrução 3D à navegação autônoma. Neste guia, vamos ver como fazer o registro de nuvens de pontos usando a biblioteca **Open3D** em Python.
+O **registro de nuvens de pontos** é o processo de alinhar duas ou mais nuvens de pontos em um sistema de coordenadas comum. Essa é uma tarefa fundamental em visão computacional 3D, com aplicações que vão da reconstrução 3D à navegação autônoma. Neste guia, vamos ver como fazer registro de nuvens de pontos usando a biblioteca **Open3D** em Python.
 
 ## Índice
 
 ## O que é registro de nuvens de pontos?
 
-O registro de nuvens de pontos consiste em encontrar a transformação ideal (rotação e translação) que alinha uma nuvem de pontos de **origem** (source) a uma nuvem de pontos **alvo** (target). Esse processo é essencial em muitas aplicações:
+O registro de nuvens de pontos consiste em encontrar a transformação ideal (rotação e translação) que alinha uma nuvem de pontos de **origem** (source) a uma nuvem de pontos de **destino** (target). Esse processo é essencial em muitas aplicações:
 
 - **Reconstrução 3D**: combinar várias varreduras feitas de pontos de vista diferentes
 - **SLAM (Simultaneous Localization and Mapping)**: mapeamento em tempo real para robótica
@@ -32,11 +32,11 @@ O registro de nuvens de pontos consiste em encontrar a transformação ideal (ro
 - **Patrimônio cultural**: preservação digital de artefatos históricos
 - **Controle de qualidade**: comparar peças fabricadas com modelos CAD
 
-O problema de registro pode ser formulado como encontrar uma matriz de transformação **T** que minimize a distância entre os pontos correspondentes das nuvens de origem e alvo.
+O problema de registro pode ser formulado como encontrar uma matriz de transformação **T** que minimize a distância entre pontos correspondentes nas nuvens de origem e de destino.
 
 ## Tipos de registro
 
-Os métodos de registro normalmente se dividem em duas categorias:
+Os métodos de registro costumam ser divididos em duas categorias:
 
 ### Registro local
 
@@ -49,7 +49,7 @@ Os métodos de registro local exigem um **bom alinhamento inicial** entre as nuv
 
 ### Registro global
 
-Os métodos de registro global **não exigem um alinhamento inicial**. Eles conseguem alinhar nuvens de pontos a partir de posições iniciais arbitrárias, mas costumam produzir resultados menos precisos.
+Os métodos de registro global **não exigem um alinhamento inicial**. Eles conseguem alinhar nuvens de pontos a partir de posições iniciais arbitrárias, mas geralmente produzem resultados menos precisos.
 
 **Características:**
 - Funciona sem conhecimento prévio do alinhamento
@@ -83,46 +83,46 @@ import open3d as o3d
 import numpy as np
 import copy
 
-# Carregar as nuvens de pontos
+# Load point clouds
 source = o3d.io.read_point_cloud("source.ply")
 target = o3d.io.read_point_cloud("target.ply")
 
 print(f"Source points: {len(source.points)}")
 print(f"Target points: {len(target.points)}")
 
-# Visualizar o estado inicial
+# Visualize the initial state
 def draw_registration_result(source, target, transformation):
-    """Visualiza o resultado do registro com nuvens de pontos coloridas."""
+    """Visualize registration result with colored point clouds."""
     source_temp = copy.deepcopy(source)
     target_temp = copy.deepcopy(target)
-    source_temp.paint_uniform_color([1, 0.706, 0])      # Laranja
-    target_temp.paint_uniform_color([0, 0.651, 0.929])  # Azul
+    source_temp.paint_uniform_color([1, 0.706, 0])      # Orange
+    target_temp.paint_uniform_color([0, 0.651, 0.929])  # Blue
     source_temp.transform(transformation)
     o3d.visualization.draw_geometries([source_temp, target_temp])
 
-# Visualização inicial (transformação identidade)
+# Initial visualization (identity transform)
 draw_registration_result(source, target, np.identity(4))
 ```
 
 ## Registro local com ICP
 
-O algoritmo **Iterative Closest Point (ICP)** é o método mais usado para registro local. O Open3D oferece diversas variantes do ICP.
+O algoritmo **Iterative Closest Point (ICP)** é o método mais usado para registro local. O Open3D oferece várias variantes de ICP.
 
 ### Métricas de avaliação
 
 Antes de rodar o ICP, vamos entender como avaliar a qualidade do registro:
 
 ```python
-# Definir a distância máxima de correspondência
+# Define the maximum correspondence distance
 threshold = 0.02
 
-# Transformação inicial (alinhamento aproximado)
+# Initial transformation (rough alignment)
 trans_init = np.asarray([[0.862, 0.011, -0.507, 0.5],
                          [-0.139, 0.967, -0.215, 0.7],
                          [0.487, 0.255, 0.835, -1.4],
                          [0.0, 0.0, 0.0, 1.0]])
 
-# Avaliar o alinhamento inicial
+# Evaluate the initial alignment
 evaluation = o3d.pipelines.registration.evaluate_registration(
     source, target, threshold, trans_init)
 
@@ -131,15 +131,15 @@ print(f"Inlier RMSE: {evaluation.inlier_rmse:.4f}")
 ```
 
 **Métricas explicadas:**
-- **Fitness**: proporção de correspondências inliers em relação ao total de pontos do alvo (quanto maior, melhor; máximo 1.0)
+- **Fitness**: razão entre as correspondências inliers e o total de pontos do destino (quanto maior, melhor; máximo 1.0)
 - **Inlier RMSE**: raiz do erro quadrático médio das correspondências inliers (quanto menor, melhor)
 
-### ICP ponto a ponto
+### ICP ponto a ponto (Point-to-Point)
 
 A variante mais simples do ICP minimiza a distância entre pontos correspondentes:
 
 ```python
-# ICP ponto a ponto
+# Point-to-Point ICP
 reg_p2p = o3d.pipelines.registration.registration_icp(
     source, target, threshold, trans_init,
     o3d.pipelines.registration.TransformationEstimationPointToPoint())
@@ -150,22 +150,22 @@ print(f"Inlier RMSE: {reg_p2p.inlier_rmse:.4f}")
 print("Transformation matrix:")
 print(reg_p2p.transformation)
 
-# Visualizar o resultado
+# Visualize result
 draw_registration_result(source, target, reg_p2p.transformation)
 ```
 
-### ICP ponto a plano
+### ICP ponto a plano (Point-to-Plane)
 
-O ICP ponto a plano minimiza a distância dos pontos aos planos tangentes nos pontos correspondentes. Ele converge mais rápido que o ICP ponto a ponto, mas exige vetores normais:
+O ICP Point-to-Plane minimiza a distância dos pontos aos planos tangentes nos pontos correspondentes. Ele converge mais rápido que o ICP Point-to-Point, mas exige vetores normais:
 
 ```python
-# Estimar as normais, caso não existam
+# Estimate normals if not present
 source.estimate_normals(
     o3d.geometry.KDTreeSearchParamHybrid(radius=0.1, max_nn=30))
 target.estimate_normals(
     o3d.geometry.KDTreeSearchParamHybrid(radius=0.1, max_nn=30))
 
-# ICP ponto a plano
+# Point-to-Plane ICP
 reg_p2l = o3d.pipelines.registration.registration_icp(
     source, target, threshold, trans_init,
     o3d.pipelines.registration.TransformationEstimationPointToPlane())
@@ -182,7 +182,7 @@ draw_registration_result(source, target, reg_p2l.transformation)
 Você pode controlar o número de iterações e os limiares de convergência:
 
 ```python
-# Critérios de convergência personalizados
+# Custom convergence criteria
 reg_p2l = o3d.pipelines.registration.registration_icp(
     source, target, threshold, trans_init,
     o3d.pipelines.registration.TransformationEstimationPointToPlane(),
@@ -195,32 +195,32 @@ print(f"Final Fitness: {reg_p2l.fitness:.4f}")
 print(f"Final RMSE: {reg_p2l.inlier_rmse:.6f}")
 ```
 
-### ICP colorido
+### Colored ICP
 
-Quando as nuvens de pontos têm informação de cor, o Colored ICP consegue um alinhamento mais preciso usando tanto a geometria quanto a informação fotométrica:
+Quando as nuvens de pontos têm informação de cor, o Colored ICP pode chegar a um alinhamento mais preciso usando tanto a geometria quanto a informação fotométrica:
 
 ```python
-# ICP colorido (requer nuvens de pontos com cor)
+# Colored ICP (requires point clouds with color)
 voxel_radius = [0.04, 0.02, 0.01]
 max_iter = [50, 30, 14]
 current_transformation = trans_init
 
-# ICP colorido multiescala
+# Multi-scale colored ICP
 for scale in range(3):
     iter_count = max_iter[scale]
     radius = voxel_radius[scale]
 
-    # Reduzir a amostragem das nuvens de pontos
+    # Downsample point clouds
     source_down = source.voxel_down_sample(radius)
     target_down = target.voxel_down_sample(radius)
 
-    # Estimar as normais
+    # Estimate normals
     source_down.estimate_normals(
         o3d.geometry.KDTreeSearchParamHybrid(radius=radius * 2, max_nn=30))
     target_down.estimate_normals(
         o3d.geometry.KDTreeSearchParamHybrid(radius=radius * 2, max_nn=30))
 
-    # Aplicar o ICP colorido
+    # Apply colored ICP
     result = o3d.pipelines.registration.registration_colored_icp(
         source_down, target_down, radius, current_transformation,
         o3d.pipelines.registration.TransformationEstimationForColoredICP(),
@@ -242,23 +242,23 @@ Os métodos de registro global encontram o alinhamento sem precisar de uma trans
 
 ### Extração de features FPFH
 
-Os **Fast Point Feature Histograms (FPFH)** são descritores de 33 dimensões que capturam propriedades geométricas locais. Eles permitem encontrar correspondências entre nuvens de pontos:
+Os **Fast Point Feature Histograms (FPFH)** são descritores de 33 dimensões que capturam propriedades geométricas locais. Eles permitem fazer o casamento de correspondências entre nuvens de pontos:
 
 ```python
 def preprocess_point_cloud(pcd, voxel_size):
-    """Reduz a amostragem, estima as normais e calcula as features FPFH."""
+    """Downsample, estimate normals, and compute FPFH features."""
 
-    # Reduzir a amostragem
+    # Downsample
     print(f":: Downsample with voxel size {voxel_size:.3f}")
     pcd_down = pcd.voxel_down_sample(voxel_size)
 
-    # Estimar as normais
+    # Estimate normals
     radius_normal = voxel_size * 2
     print(f":: Estimate normals with search radius {radius_normal:.3f}")
     pcd_down.estimate_normals(
         o3d.geometry.KDTreeSearchParamHybrid(radius=radius_normal, max_nn=30))
 
-    # Calcular as features FPFH
+    # Compute FPFH features
     radius_feature = voxel_size * 5
     print(f":: Compute FPFH features with search radius {radius_feature:.3f}")
     pcd_fpfh = o3d.pipelines.registration.compute_fpfh_feature(
@@ -272,15 +272,15 @@ def preprocess_point_cloud(pcd, voxel_size):
 
 ```python
 def prepare_dataset(source, target, voxel_size):
-    """Prepara as nuvens de pontos de origem e alvo para o registro global."""
+    """Prepare source and target point clouds for global registration."""
 
     source_down, source_fpfh = preprocess_point_cloud(source, voxel_size)
     target_down, target_fpfh = preprocess_point_cloud(target, voxel_size)
 
     return source_down, target_down, source_fpfh, target_fpfh
 
-# Preparar o conjunto de dados
-voxel_size = 0.05  # Ajuste de acordo com a escala dos seus dados
+# Prepare dataset
+voxel_size = 0.05  # Adjust based on your data scale
 source_down, target_down, source_fpfh, target_fpfh = prepare_dataset(
     source, target, voxel_size)
 
@@ -291,12 +291,12 @@ print(f"FPFH feature dimension: {source_fpfh.dimension()}")
 
 ### Registro global baseado em RANSAC
 
-O RANSAC amostra iterativamente correspondências de pontos com base no matching de features FPFH e valida as transformações:
+O RANSAC amostra iterativamente correspondências de pontos com base no casamento de features FPFH e valida as transformações:
 
 ```python
 def execute_global_registration(source_down, target_down,
                                 source_fpfh, target_fpfh, voxel_size):
-    """Executa o registro global baseado em RANSAC."""
+    """Execute RANSAC-based global registration."""
 
     distance_threshold = voxel_size * 1.5
     print(f":: RANSAC registration with distance threshold {distance_threshold:.3f}")
@@ -315,7 +315,7 @@ def execute_global_registration(source_down, target_down,
 
     return result
 
-# Executar o registro global
+# Execute global registration
 result_ransac = execute_global_registration(
     source_down, target_down, source_fpfh, target_fpfh, voxel_size)
 
@@ -334,7 +334,7 @@ O FGR é uma alternativa mais rápida ao RANSAC que usa otimização em vez de a
 ```python
 def execute_fast_global_registration(source_down, target_down,
                                      source_fpfh, target_fpfh, voxel_size):
-    """Executa o Fast Global Registration (FGR)."""
+    """Execute Fast Global Registration (FGR)."""
 
     distance_threshold = voxel_size * 0.5
     print(f":: Fast global registration with distance threshold {distance_threshold:.3f}")
@@ -346,7 +346,7 @@ def execute_fast_global_registration(source_down, target_down,
 
     return result
 
-# Executar o FGR
+# Execute FGR
 result_fgr = execute_fast_global_registration(
     source_down, target_down, source_fpfh, target_fpfh, voxel_size)
 
@@ -367,7 +367,7 @@ import numpy as np
 import copy
 
 def draw_registration_result(source, target, transformation):
-    """Visualiza o resultado do registro."""
+    """Visualize registration result."""
     source_temp = copy.deepcopy(source)
     target_temp = copy.deepcopy(target)
     source_temp.paint_uniform_color([1, 0.706, 0])
@@ -376,7 +376,7 @@ def draw_registration_result(source, target, transformation):
     o3d.visualization.draw_geometries([source_temp, target_temp])
 
 def preprocess_point_cloud(pcd, voxel_size):
-    """Reduz a amostragem e calcula as features FPFH."""
+    """Downsample and compute FPFH features."""
     pcd_down = pcd.voxel_down_sample(voxel_size)
 
     radius_normal = voxel_size * 2
@@ -391,7 +391,7 @@ def preprocess_point_cloud(pcd, voxel_size):
     return pcd_down, pcd_fpfh
 
 def global_registration(source_down, target_down, source_fpfh, target_fpfh, voxel_size):
-    """Faz o registro global usando RANSAC."""
+    """Perform global registration using RANSAC."""
     distance_threshold = voxel_size * 1.5
 
     result = o3d.pipelines.registration.registration_ransac_based_on_feature_matching(
@@ -409,10 +409,10 @@ def global_registration(source_down, target_down, source_fpfh, target_fpfh, voxe
     return result
 
 def local_refinement(source, target, initial_transformation, voxel_size):
-    """Refina o registro usando ICP ponto a plano."""
+    """Refine registration using Point-to-Plane ICP."""
     distance_threshold = voxel_size * 0.4
 
-    # Garantir que as normais sejam calculadas nas nuvens de pontos originais
+    # Ensure normals are computed on original point clouds
     source.estimate_normals(
         o3d.geometry.KDTreeSearchParamHybrid(radius=voxel_size * 2, max_nn=30))
     target.estimate_normals(
@@ -427,18 +427,18 @@ def local_refinement(source, target, initial_transformation, voxel_size):
 
 def register_point_clouds(source_path, target_path, voxel_size=0.05):
     """
-    Pipeline de registro completo.
+    Complete registration pipeline.
 
     Args:
-        source_path: Caminho do arquivo da nuvem de pontos de origem
-        target_path: Caminho do arquivo da nuvem de pontos alvo
-        voxel_size: Tamanho do voxel para redução de amostragem (ajuste de acordo com a escala dos dados)
+        source_path: Path to source point cloud file
+        target_path: Path to target point cloud file
+        voxel_size: Voxel size for downsampling (adjust based on data scale)
 
     Returns:
-        transformation: Matriz de transformação 4x4
-        metrics: Dicionário com os valores de fitness e RMSE
+        transformation: 4x4 transformation matrix
+        metrics: Dictionary with fitness and RMSE values
     """
-    # Carregar as nuvens de pontos
+    # Load point clouds
     print("Loading point clouds...")
     source = o3d.io.read_point_cloud(source_path)
     target = o3d.io.read_point_cloud(target_path)
@@ -446,30 +446,30 @@ def register_point_clouds(source_path, target_path, voxel_size=0.05):
     print(f"Source: {len(source.points)} points")
     print(f"Target: {len(target.points)} points")
 
-    # Passo 1: Pré-processamento
+    # Step 1: Preprocess
     print("\n--- Preprocessing ---")
     source_down, source_fpfh = preprocess_point_cloud(source, voxel_size)
     target_down, target_fpfh = preprocess_point_cloud(target, voxel_size)
 
-    # Passo 2: Registro global
+    # Step 2: Global Registration
     print("\n--- Global Registration (RANSAC) ---")
     result_global = global_registration(
         source_down, target_down, source_fpfh, target_fpfh, voxel_size)
     print(f"Global registration fitness: {result_global.fitness:.4f}")
     print(f"Global registration RMSE: {result_global.inlier_rmse:.4f}")
 
-    # Passo 3: Refinamento local
+    # Step 3: Local Refinement
     print("\n--- Local Refinement (ICP) ---")
     result_icp = local_refinement(
         source, target, result_global.transformation, voxel_size)
     print(f"ICP refinement fitness: {result_icp.fitness:.4f}")
     print(f"ICP refinement RMSE: {result_icp.inlier_rmse:.6f}")
 
-    # Resultado final
+    # Final result
     print("\n--- Final Transformation Matrix ---")
     print(result_icp.transformation)
 
-    # Visualizar
+    # Visualize
     draw_registration_result(source, target, result_icp.transformation)
 
     return result_icp.transformation, {
@@ -477,7 +477,7 @@ def register_point_clouds(source_path, target_path, voxel_size=0.05):
         "rmse": result_icp.inlier_rmse
     }
 
-# Exemplo de uso
+# Example usage
 if __name__ == "__main__":
     transformation, metrics = register_point_clouds(
         "source.ply",
@@ -494,7 +494,7 @@ if __name__ == "__main__":
 
 O tamanho do voxel é crucial e deve ser escolhido de acordo com os seus dados:
 
-| Escala da nuvem de pontos | Tamanho do voxel | Caso de uso de exemplo |
+| Escala da nuvem de pontos | Tamanho do voxel | Exemplo de caso de uso |
 |-------------------|------------|------------------|
 | Milímetros | 0.001 - 0.01 | Escaneamento de objetos pequenos |
 | Centímetros | 0.01 - 0.05 | Cenas internas |
@@ -510,36 +510,36 @@ O tamanho do voxel é crucial e deve ser escolhido de acordo com os seus dados:
 
 - **max_iteration**: valores mais altos (100000+) para resultados mais precisos
 - **confidence**: 0.999 é um bom valor padrão
-- **ransac_n**: mínimo de 3 pontos para estimar a transformação
+- **ransac_n**: no mínimo 3 pontos para estimar a transformação
 
 ## Problemas comuns e soluções
 
 ### Resultados de registro ruins
 
-1. **Verifique a estimativa das normais**: garanta que as normais estejam orientadas corretamente
-2. **Ajuste o tamanho do voxel**: grande demais pode perder detalhes; pequeno demais pode gerar ruído
+1. **Verifique a estimativa de normais**: garanta que as normais estejam orientadas corretamente
+2. **Ajuste o tamanho do voxel**: grande demais pode perder detalhes, pequeno demais pode gerar ruído
 3. **Aumente as iterações do RANSAC**: para casos difíceis
 
 ### Desempenho lento
 
 1. **Aumente o tamanho do voxel**: menos pontos = processamento mais rápido
 2. **Use FGR em vez de RANSAC**: geralmente é mais rápido
-3. **Reduza o max_iteration**: troque precisão por velocidade
+3. **Reduza max_iteration**: troque precisão por velocidade
 
 ### Mínimos locais
 
-1. **Use o registro global primeiro**: ele fornece uma inicialização melhor
-2. **Experimente várias inicializações**: rode o ICP a partir de pontos de partida diferentes
-3. **Use o Colored ICP**: as restrições fotométricas adicionais ajudam
+1. **Use registro global primeiro**: fornece uma inicialização melhor
+2. **Teste várias inicializações**: rode o ICP a partir de diferentes pontos de partida
+3. **Use Colored ICP**: as restrições fotométricas adicionais ajudam
 
 ## Conclusão
 
 O registro de nuvens de pontos é uma operação fundamental em visão computacional 3D. O Open3D oferece um conjunto completo de ferramentas para registro global e local:
 
-- **Variantes do ICP** (ponto a ponto, ponto a plano, colorido) para um alinhamento local preciso
-- **Features FPFH** para encontrar correspondências de forma robusta
+- **Variantes de ICP** (Point-to-Point, Point-to-Plane, Colored) para alinhamento local preciso
+- **Features FPFH** para casamento de correspondências robusto
 - **RANSAC e FGR** para registro global sem alinhamento inicial
 
-O fluxo de trabalho típico combina o registro global para o alinhamento inicial, seguido do refinamento com ICP para resultados precisos. Entendendo os pontos fortes e os parâmetros de cada método, você consegue montar pipelines de registro robustos para várias aplicações, da reconstrução 3D à navegação autônoma.
+O fluxo de trabalho típico combina registro global para o alinhamento inicial, seguido de refinamento com ICP para resultados precisos. Entendendo os pontos fortes e os parâmetros de cada método, você consegue construir pipelines de registro robustos para várias aplicações, da reconstrução 3D à navegação autônoma.
 
 Para mais informações, consulte a [documentação de registro do Open3D](https://www.open3d.org/docs/release/tutorial/pipelines/index.html).

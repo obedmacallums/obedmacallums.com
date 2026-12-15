@@ -10,28 +10,28 @@ tags:
   - data-visualization
   - interactive
   - data-science
-description: "Una introducción completa a Plotly para Python que cubre la visualización interactiva de datos, los tipos de gráficos, las opciones de personalización y las buenas prácticas. Aprende a crear visualizaciones interactivas impresionantes con Plotly Express y Graph Objects."
+description: "Una introducción completa a Plotly para Python que cubre la visualización interactiva de datos, los tipos de gráficos, las opciones de personalización y las mejores prácticas. Aprende a crear visualizaciones interactivas impresionantes con Plotly Express y Graph Objects."
 translationOf: "plotly-introduction"
 sourceHash: "53679bddf5d6e0650c37340ce9e32f9136aece761eea38fbaab448f0c3dbffb9"
-translatedAt: "2026-12-15T01:51:35.768Z"
+translatedAt: "2026-12-15T12:59:33.696Z"
 ---
 
-**Plotly** es una potente biblioteca de gráficos de código abierto que permite crear en línea gráficos interactivos con calidad de publicación. A diferencia de las bibliotecas de visualización estáticas, Plotly genera gráficos interactivos en los que los usuarios pueden hacer zoom, desplazarse y pasar el cursor para explorar los datos en detalle. En esta guía exploraremos los fundamentos de Plotly y aprenderemos a crear visualizaciones interactivas y atractivas en Python.
+**Plotly** es una potente biblioteca de gráficos de código abierto que permite crear gráficos interactivos en línea con calidad de publicación. A diferencia de las bibliotecas de visualización estática, Plotly crea gráficos interactivos en los que los usuarios pueden hacer zoom, desplazarse y pasar el cursor para explorar los datos en detalle. En esta guía, exploraremos los fundamentos de Plotly y aprenderemos a crear visualizaciones interactivas y atractivas en Python.
 
 ## Tabla de contenidos
 
 ## ¿Qué es Plotly?
 
-Plotly es una biblioteca de visualización de datos que admite más de 40 tipos de gráficos distintos, entre ellos gráficos científicos, gráficos 3D, gráficos estadísticos, gráficos financieros, mapas y más. Está construida sobre la biblioteca de JavaScript de código abierto Plotly.js, por lo que todos los gráficos son interactivos de forma predeterminada.
+Plotly es una biblioteca de visualización de datos que admite más de 40 tipos de gráficos distintos, incluidos gráficos científicos, gráficos 3D, gráficos estadísticos, gráficos financieros, mapas y más. Está construida sobre la biblioteca de JavaScript de código abierto Plotly.js, por lo que todos los gráficos son interactivos de forma predeterminada.
 
 ### Características principales
 
-- **Interactividad**: todos los gráficos son interactivos, con zoom, desplazamiento, tooltips al pasar el cursor y eventos de clic
-- **Atractivos desde el inicio**: gráficos de aspecto profesional con una configuración mínima
-- **Basados en la web**: los gráficos se pueden incrustar en aplicaciones web y notebooks de Jupyter, o guardarse como HTML
-- **Varias APIs**: ofrece una interfaz de alto nivel (Plotly Express) y otra de bajo nivel (Graph Objects)
-- **Amplio soporte de lenguajes**: disponible en Python, R, JavaScript y otros lenguajes
-- **Visualización 3D**: soporte nativo para diagramas de dispersión 3D, gráficos de superficie y gráficos de malla
+- **Interactividad**: Todos los gráficos son interactivos, con zoom, desplazamiento, tooltips al pasar el cursor y eventos de clic
+- **Atractivo por defecto**: Gráficos de aspecto profesional con una configuración mínima
+- **Basado en la web**: Los gráficos se pueden incrustar en aplicaciones web y notebooks de Jupyter, o guardarse como HTML
+- **Múltiples APIs**: Ofrece una interfaz de alto nivel (Plotly Express) y una de bajo nivel (Graph Objects)
+- **Amplio soporte de lenguajes**: Disponible en Python, R, JavaScript y otros lenguajes
+- **Visualización 3D**: Soporte nativo para gráficos de dispersión 3D, gráficos de superficie y gráficos de malla
 
 ## Instalación
 
@@ -40,23 +40,23 @@ Plotly se puede instalar con pip o conda:
 ### Instalación con pip
 
 ```bash
-# Instalación básica
+# Basic installation
 pip install plotly
 
-# Para usar en notebooks de Jupyter
+# For use in Jupyter notebooks
 pip install plotly nbformat
 
-# Para exportar imágenes estáticas (requiere kaleido)
+# For static image export (requires kaleido)
 pip install kaleido
 ```
 
 ### Instalación con Conda
 
 ```bash
-# Instalar desde conda-forge
+# Install from conda-forge
 conda install -c plotly plotly
 
-# Para la extensión de Jupyter Lab
+# For Jupyter Lab extension
 conda install jupyterlab "ipywidgets>=7.5"
 ```
 
@@ -73,15 +73,15 @@ Plotly ofrece dos interfaces principales para crear visualizaciones:
 
 ### Plotly Express (API de alto nivel)
 
-**Plotly Express** es una interfaz de alto nivel diseñada para crear visualizaciones rápidamente con muy poco código. Es perfecta para el análisis exploratorio de datos y para crear rápidamente los tipos de gráficos más comunes.
+**Plotly Express** es una interfaz de alto nivel diseñada para crear visualizaciones rápidamente con muy poco código. Es perfecta para el análisis exploratorio de datos y para crear con rapidez los tipos de gráficos más comunes.
 
 ```python
 import plotly.express as px
 
-# Conjunto de datos de ejemplo incluido (Iris)
+# Built-in sample dataset (Iris)
 df = px.data.iris()
 
-# Diagrama de dispersión simple en una sola línea
+# Simple scatter plot in one line
 fig = px.scatter(df, x='sepal_width', y='sepal_length', color='species')
 fig.show()
 ```
@@ -93,7 +93,7 @@ fig.show()
 ```python
 import plotly.graph_objects as go
 
-# Más control sobre los elementos del gráfico
+# More control over chart elements
 fig = go.Figure(data=go.Scatter(x=[1, 2, 3], y=[4, 5, 6]))
 fig.update_layout(title='Custom Title', xaxis_title='X Axis')
 fig.show()
@@ -101,8 +101,8 @@ fig.show()
 
 **¿Cuándo usar cada una?**
 
-- **Plotly Express**: visualizaciones rápidas, tipos de gráficos estándar, análisis exploratorio
-- **Graph Objects**: diseños personalizados, gráficos complejos, máximo control
+- **Plotly Express**: Visualizaciones rápidas, tipos de gráficos estándar, análisis exploratorio
+- **Graph Objects**: Diseños personalizados, gráficos complejos, máximo control
 
 ## Tipos de gráficos básicos
 
@@ -114,27 +114,27 @@ Los gráficos de líneas son ideales para visualizar tendencias a lo largo del t
 import plotly.express as px
 import pandas as pd
 
-# Datos de ejemplo
+# Sample data
 df = pd.DataFrame({
     'date': pd.date_range('2024-01-01', periods=100),
     'value': range(100),
     'category': ['A']*50 + ['B']*50
 })
 
-# Crear gráfico de líneas
+# Create line chart
 fig = px.line(df, x='date', y='value', color='category',
               title='Time Series Data')
 fig.show()
 ```
 
-### Diagramas de dispersión
+### Gráficos de dispersión
 
-Los diagramas de dispersión ayudan a visualizar la relación entre dos variables.
+Los gráficos de dispersión ayudan a visualizar la relación entre dos variables.
 
 ```python
 import plotly.express as px
 
-# Usando el conjunto de datos iris
+# Using the iris dataset
 df = px.data.iris()
 
 fig = px.scatter(df, x='sepal_width', y='sepal_length',
@@ -144,7 +144,7 @@ fig = px.scatter(df, x='sepal_width', y='sepal_length',
 fig.show()
 ```
 
-![Ejemplo de diagrama de dispersión en Plotly](/plotly1.png)
+![Ejemplo de gráfico de dispersión con Plotly](/plotly1.png)
 
 ### Gráficos de barras
 
@@ -153,27 +153,27 @@ Los gráficos de barras son excelentes para comparar datos categóricos.
 ```python
 import plotly.express as px
 
-# Datos de ejemplo
+# Sample data
 data = {
     'product': ['Product A', 'Product B', 'Product C', 'Product D'],
     'sales': [120, 95, 150, 80]
 }
 df = pd.DataFrame(data)
 
-# Gráfico de barras vertical
+# Vertical bar chart
 fig = px.bar(df, x='product', y='sales',
              title='Product Sales Comparison',
              color='sales',
              color_continuous_scale='Viridis')
 fig.show()
 
-# Gráfico de barras horizontal
+# Horizontal bar chart
 fig = px.bar(df, x='sales', y='product', orientation='h',
              title='Product Sales (Horizontal)')
 fig.show()
 ```
 
-![Ejemplo de gráfico de barras en Plotly](/plotly3.png)
+![Ejemplo de gráfico de barras con Plotly](/plotly3.png)
 
 ### Histogramas
 
@@ -183,7 +183,7 @@ Los histogramas muestran la distribución de datos numéricos.
 import plotly.express as px
 import numpy as np
 
-# Generar datos aleatorios
+# Generate random data
 data = np.random.randn(1000)
 
 fig = px.histogram(data, nbins=30,
@@ -194,7 +194,7 @@ fig.show()
 
 ### Diagramas de caja
 
-Los diagramas de caja muestran la distribución de los datos a partir de sus cuartiles.
+Los diagramas de caja muestran la distribución de los datos basándose en cuartiles.
 
 ```python
 import plotly.express as px
@@ -206,9 +206,9 @@ fig = px.box(df, x='day', y='total_bill', color='smoker',
 fig.show()
 ```
 
-### Gráficos de pastel
+### Gráficos circulares
 
-Los gráficos de pastel muestran la composición de datos categóricos.
+Los gráficos circulares muestran la composición de datos categóricos.
 
 ```python
 import plotly.express as px
@@ -221,11 +221,11 @@ df = pd.DataFrame(data)
 
 fig = px.pie(df, values='values', names='category',
              title='Distribution by Category',
-             hole=0.3)  # Crea un gráfico de dona
+             hole=0.3)  # Creates a donut chart
 fig.show()
 ```
 
-## Personalización y estilos
+## Personalización y estilo
 
 ### Actualizar el diseño
 
@@ -235,7 +235,7 @@ import plotly.express as px
 df = px.data.iris()
 fig = px.scatter(df, x='sepal_width', y='sepal_length')
 
-# Personalizar el diseño
+# Customize layout
 fig.update_layout(
     title='Customized Iris Dataset',
     title_font_size=24,
@@ -264,7 +264,7 @@ import plotly.express as px
 
 df = px.data.iris()
 
-# Usar una paleta de colores personalizada
+# Using custom color palette
 fig = px.scatter(df, x='sepal_width', y='sepal_length', color='species',
                  color_discrete_map={
                      'setosa': '#FF6B6B',
@@ -273,7 +273,7 @@ fig = px.scatter(df, x='sepal_width', y='sepal_length', color='species',
                  })
 fig.show()
 
-# Usar escalas de color incluidas
+# Using built-in color scales
 fig = px.scatter(df, x='sepal_width', y='sepal_length',
                  color='petal_length',
                  color_continuous_scale='Viridis')
@@ -316,7 +316,7 @@ Plotly facilita la creación de varios gráficos en una sola figura.
 from plotly.subplots import make_subplots
 import plotly.graph_objects as go
 
-# Crear una cuadrícula de subgráficos de 2x2
+# Create 2x2 subplot grid
 fig = make_subplots(
     rows=2, cols=2,
     subplot_titles=('Plot 1', 'Plot 2', 'Plot 3', 'Plot 4'),
@@ -324,7 +324,7 @@ fig = make_subplots(
            [{'type': 'scatter'}, {'type': 'box'}]]
 )
 
-# Agregar trazas a distintos subgráficos
+# Add traces to different subplots
 fig.add_trace(
     go.Scatter(x=[1, 2, 3], y=[4, 5, 6]),
     row=1, col=1
@@ -357,13 +357,13 @@ Plotly destaca en la creación de visualizaciones 3D interactivas.
 import plotly.graph_objects as go
 import numpy as np
 
-# Generar datos 3D
+# Generate 3D data
 t = np.linspace(0, 10, 100)
 x = np.sin(t)
 y = np.cos(t)
 z = t
 
-# Crear diagrama de dispersión 3D
+# Create 3D scatter plot
 fig = go.Figure(data=[go.Scatter3d(
     x=x, y=y, z=z,
     mode='markers',
@@ -386,7 +386,7 @@ fig.update_layout(
 fig.show()
 ```
 
-![Ejemplo de diagrama de dispersión 3D en Plotly](/plotly2.png)
+![Ejemplo de gráfico de dispersión 3D con Plotly](/plotly2.png)
 
 ## Exportar visualizaciones
 
@@ -398,32 +398,32 @@ import plotly.express as px
 df = px.data.iris()
 fig = px.scatter(df, x='sepal_width', y='sepal_length')
 
-# Guardar como archivo HTML interactivo
+# Save as interactive HTML file
 fig.write_html('plot.html')
 ```
 
 ### Guardar como imagen estática
 
 ```python
-# Requiere kaleido: pip install kaleido
+# Requires kaleido: pip install kaleido
 
-# Guardar como PNG
+# Save as PNG
 fig.write_image('plot.png', width=800, height=600)
 
-# Guardar como PDF
+# Save as PDF
 fig.write_image('plot.pdf')
 
-# Guardar como SVG
+# Save as SVG
 fig.write_image('plot.svg')
 ```
 
 ### Mostrar en un notebook de Jupyter
 
 ```python
-# Renderizador predeterminado
+# Default renderer
 fig.show()
 
-# Especificar el renderizador
+# Specify renderer
 fig.show(renderer='notebook')
 fig.show(renderer='browser')
 ```
@@ -464,7 +464,7 @@ fig.add_trace(go.Scatter(
     mode='lines+markers'
 ))
 
-# Agregar una anotación
+# Add annotation
 fig.add_annotation(
     x=3, y=2,
     text='Important Point',
@@ -485,11 +485,11 @@ import plotly.graph_objects as go
 
 fig = go.Figure()
 
-# Agregar trazas
+# Add traces
 fig.add_trace(go.Scatter(x=[1, 2, 3], y=[1, 2, 3], name='Linear'))
 fig.add_trace(go.Scatter(x=[1, 2, 3], y=[1, 4, 9], name='Quadratic'))
 
-# Agregar menú desplegable
+# Add dropdown menu
 fig.update_layout(
     updatemenus=[
         dict(
@@ -513,23 +513,23 @@ fig.update_layout(
 fig.show()
 ```
 
-## Buenas prácticas
+## Mejores prácticas
 
 ### Optimización del rendimiento
 
-1. **Usa WebGL para conjuntos de datos grandes**: para diagramas de dispersión con >10,000 puntos
+1. **Usa WebGL para conjuntos de datos grandes**: Para gráficos de dispersión con >10,000 puntos
 
    ```python
-   fig = go.Figure(data=go.Scattergl(x=x, y=y))  # Nota: Scattergl en lugar de Scatter
+   fig = go.Figure(data=go.Scattergl(x=x, y=y))  # Note: Scattergl instead of Scatter
    ```
 
-2. **Reduce la cantidad de puntos**: submuestrea cuando sea apropiado
+2. **Reduce la cantidad de puntos**: Submuestrea cuando sea apropiado
 
    ```python
-   df_sampled = df.sample(n=1000)  # Muestra aleatoria
+   df_sampled = df.sample(n=1000)  # Random sample
    ```
 
-3. **Usa Plotly Express**: en general es más rápido para gráficos estándar
+3. **Usa Plotly Express**: Generalmente es más rápido para gráficos estándar
 
 ### Accesibilidad
 
@@ -544,7 +544,7 @@ fig.show()
 import plotly.express as px
 
 def create_scatter_plot(df, x_col, y_col, color_col=None):
-    """Crea un diagrama de dispersión estandarizado"""
+    """Create a standardized scatter plot"""
     fig = px.scatter(df, x=x_col, y=y_col, color=color_col)
     fig.update_layout(
         template='plotly_white',
@@ -553,7 +553,7 @@ def create_scatter_plot(df, x_col, y_col, color_col=None):
     )
     return fig
 
-# Usar la función
+# Use the function
 import pandas as pd
 
 df = pd.DataFrame({
@@ -567,13 +567,13 @@ fig.show()
 
 ## Casos de uso comunes
 
-### Análisis de series de tiempo
+### Análisis de series temporales
 
 ```python
 import plotly.express as px
 import pandas as pd
 
-# Ejemplo de precio de acciones
+# Stock price example
 dates = pd.date_range('2024-01-01', periods=100)
 prices = pd.Series(range(100)) + pd.Series(range(100)).apply(lambda x: x * 0.5)
 
@@ -592,7 +592,7 @@ import plotly.express as px
 import numpy as np
 import pandas as pd
 
-# Tres grupos de 200 muestras con medias desplazadas
+# Three groups of 200 samples with shifted means
 data = [np.random.randn(200) + i for i in range(3)]
 labels = ['Group A', 'Group B', 'Group C']
 df_dist = pd.DataFrame({
@@ -600,7 +600,7 @@ df_dist = pd.DataFrame({
     'group': np.repeat(labels, 200),
 })
 
-# Histogramas de densidad superpuestos con un rug plot de los valores originales
+# Overlaid density histograms with a rug plot of the raw values
 fig = px.histogram(
     df_dist, x='value', color='group',
     histnorm='probability density', barmode='overlay',
@@ -627,18 +627,18 @@ fig = px.imshow(correlation,
 fig.show()
 ```
 
-![Ejemplo de mapa de calor de correlación en Plotly](/plotly4.png)
+![Ejemplo de mapa de calor de correlación con Plotly](/plotly4.png)
 
 ## Conclusión
 
-Plotly es una biblioteca increíblemente versátil que aporta interactividad y belleza a la visualización de datos en Python. Ya sea que crees gráficos simples con Plotly Express o construyas dashboards complejos con Graph Objects, Plotly te ofrece las herramientas que necesitas para comunicar datos de forma efectiva.
+Plotly es una biblioteca increíblemente versátil que aporta interactividad y belleza a la visualización de datos en Python. Ya sea que crees gráficos sencillos con Plotly Express o construyas dashboards complejos con Graph Objects, Plotly te ofrece las herramientas que necesitas para comunicar datos de forma efectiva.
 
 **Puntos clave:**
 
-- **Comienza con Plotly Express** para prototipar rápidamente y crear los tipos de gráficos más comunes
+- **Empieza con Plotly Express** para prototipar rápidamente y crear tipos de gráficos comunes
 - **Usa Graph Objects** cuando necesites un control detallado
 - **Aprovecha la interactividad** para que la exploración de tus datos sea más intuitiva
 - **Combínalo con otras herramientas** como Dash para crear aplicaciones web completas
 - **Exporta con flexibilidad** a HTML para compartir o a imágenes estáticas para publicaciones
 
-Con su documentación completa, su comunidad activa y su desarrollo continuo, Plotly se ha convertido en una herramienta esencial para científicos de datos, analistas y desarrolladores que trabajan con visualización de datos en Python. La posibilidad de crear gráficos interactivos con calidad de publicación usando muy poco código la convierte en una excelente opción tanto para principiantes como para profesionales con experiencia.
+Gracias a su documentación completa, su comunidad activa y su desarrollo continuo, Plotly se ha convertido en una herramienta esencial para científicos de datos, analistas y desarrolladores que trabajan con visualización de datos en Python. La posibilidad de crear gráficos interactivos con calidad de publicación usando muy poco código lo convierte en una excelente opción tanto para principiantes como para profesionales con experiencia.

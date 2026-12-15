@@ -14,16 +14,16 @@ tags:
 description: "Uma introdução prática à biblioteca Hugging Face Transformers. Aprenda a usar a API de alto nível pipeline para tarefas comuns de NLP, entenda tokenizers e modelos e execute um fluxo básico de fine-tuning com o Trainer."
 translationOf: "huggingface-transformers"
 sourceHash: "7be7eb5b56b752af08f92676719d057aecaa06f41467195696580b03b6f269f9"
-translatedAt: "2026-12-15T01:51:35.768Z"
+translatedAt: "2026-12-15T12:59:33.696Z"
 ---
 
-A biblioteca **Hugging Face Transformers** se tornou o padrão de fato para trabalhar com modelos de machine learning de última geração, especialmente em Processamento de Linguagem Natural (NLP). Ela oferece uma API unificada para baixar, executar e fazer fine-tuning de milhares de modelos pré-treinados do **Hugging Face Hub**. Neste artigo, exploramos a API de alto nível `pipeline()`, as tarefas de NLP mais comuns, os tokenizers e modelos que as tornam possíveis e um fluxo básico de fine-tuning.
+A biblioteca **Hugging Face Transformers** se tornou o padrão de fato para trabalhar com modelos de machine learning de ponta, especialmente em Processamento de Linguagem Natural (NLP). Ela oferece uma API unificada para baixar, executar e fazer fine-tuning de milhares de modelos pré-treinados do **Hugging Face Hub**. Neste artigo, exploramos a API de alto nível `pipeline()`, as tarefas de NLP mais comuns, os tokenizers e modelos que as tornam possíveis e um fluxo básico de fine-tuning.
 
 ## Índice
 
 ## O que é o Hugging Face Transformers?
 
-**Transformers** é uma biblioteca Python de código aberto que dá acesso a milhares de modelos pré-treinados para texto, visão e áudio. Ela abstrai a complexidade de carregar os pesos dos modelos, tokenizar as entradas e executar a inferência, mas ainda permite descer para níveis mais baixos quando você precisa de controle total.
+O **Transformers** é uma biblioteca Python de código aberto que dá acesso a milhares de modelos pré-treinados para texto, visão e áudio. Ela abstrai a complexidade de carregar os pesos dos modelos, tokenizar as entradas e executar a inferência, mas ainda permite descer para níveis mais baixos quando você precisa de controle total.
 
 Duas peças trabalham juntas:
 
@@ -37,13 +37,13 @@ A biblioteca se integra com **PyTorch**, TensorFlow e JAX, embora o PyTorch seja
 Instale a biblioteca com o pip. Normalmente você vai querer um backend de deep learning (PyTorch) e algumas bibliotecas complementares:
 
 ```bash
-# Biblioteca principal
+# Core library
 pip install transformers
 
-# Com PyTorch como backend (recomendado)
+# With PyTorch as the backend (recommended)
 pip install transformers torch
 
-# Bibliotecas complementares para datasets e treinamento acelerado
+# Companion libraries for datasets and accelerated training
 pip install datasets accelerate
 ```
 
@@ -60,12 +60,12 @@ A primeira execução baixa o modelo padrão e o armazena em cache localmente pa
 
 ## A API `pipeline()`
 
-A forma mais rápida de começar é a função `pipeline()`. Ela encapsula três etapas — pré-processamento (tokenização), inferência do modelo e pós-processamento — em uma única chamada. Você especifica a **tarefa**, e o Hugging Face seleciona um modelo padrão adequado:
+A forma mais rápida de começar é a função `pipeline()`. Ela encapsula três etapas — pré-processamento (tokenização), inferência do modelo e pós-processamento — em uma única chamada. Você especifica a **tarefa** e o Hugging Face seleciona um modelo padrão adequado:
 
 ```python
 from transformers import pipeline
 
-# Cria um pipeline para uma tarefa específica
+# Create a pipeline for a specific task
 classifier = pipeline("sentiment-analysis")
 
 result = classifier("This tutorial is clear and helpful.")
@@ -84,7 +84,7 @@ classifier = pipeline(
 
 ## Tarefas comuns de NLP
 
-A API `pipeline()` suporta muitas tarefas prontas para uso. Aqui está um exemplo para cada uma das mais comuns.
+A API `pipeline()` oferece suporte a muitas tarefas logo de cara. Aqui está um exemplo para cada uma das mais comuns.
 
 ### Análise de sentimento
 
@@ -145,7 +145,7 @@ print(generator("In the future, artificial intelligence will",
 
 A API `pipeline()` é prática, mas entender os dois componentes que ela esconde — o **tokenizer** e o **modelo** — dá muito mais flexibilidade.
 
-Um **tokenizer** converte texto bruto nos IDs numéricos de tokens que o modelo espera, e vice-versa. Um **modelo** recebe esses IDs e produz previsões. As classes `AutoTokenizer` e `AutoModel` carregam automaticamente a implementação correta com base no nome do modelo:
+Um **tokenizer** converte texto bruto nos IDs numéricos de tokens que o modelo espera, e faz o caminho inverso. Um **modelo** recebe esses IDs e produz previsões. As classes `AutoTokenizer` e `AutoModel` carregam automaticamente a implementação correta com base no nome do modelo:
 
 ```python
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
@@ -156,16 +156,16 @@ model_name = "distilbert-base-uncased-finetuned-sst-2-english"
 tokenizer = AutoTokenizer.from_pretrained(model_name)
 model = AutoModelForSequenceClassification.from_pretrained(model_name)
 
-# Tokeniza o texto de entrada
+# Tokenize the input text
 inputs = tokenizer("I really enjoyed this movie!", return_tensors="pt")
 print(inputs)
 # {'input_ids': tensor([[...]]), 'attention_mask': tensor([[...]])}
 
-# Executa o modelo
+# Run the model
 with torch.no_grad():
     logits = model(**inputs).logits
 
-# Converte os logits no rótulo previsto
+# Convert logits to predicted label
 predicted_class = logits.argmax().item()
 print(model.config.id2label[predicted_class])
 # POSITIVE
@@ -175,7 +175,7 @@ print(model.config.id2label[predicted_class])
 
 ## Fine-tuning básico
 
-Modelos pré-treinados são poderosos, mas muitas vezes você obtém resultados melhores fazendo **fine-tuning** com os seus próprios dados. A API `Trainer` cuida do loop de treinamento para você. O exemplo abaixo faz fine-tuning de um modelo para classificação de texto usando um dataset da biblioteca `datasets`.
+Modelos pré-treinados são poderosos, mas muitas vezes você obtém resultados melhores fazendo **fine-tuning** deles com seus próprios dados. A API `Trainer` cuida do loop de treinamento para você. O exemplo abaixo faz o fine-tuning de um modelo para classificação de texto usando um dataset da biblioteca `datasets`.
 
 ```python
 from datasets import load_dataset
@@ -186,10 +186,10 @@ from transformers import (
     Trainer,
 )
 
-# 1. Carrega um dataset do Hub
+# 1. Load a dataset from the Hub
 dataset = load_dataset("imdb")
 
-# 2. Carrega um tokenizer e tokeniza o texto
+# 2. Load a tokenizer and tokenize the text
 model_name = "distilbert-base-uncased"
 tokenizer = AutoTokenizer.from_pretrained(model_name)
 
@@ -198,16 +198,16 @@ def tokenize(batch):
 
 tokenized = dataset.map(tokenize, batched=True)
 
-# Usa subconjuntos pequenos para manter o exemplo rápido
+# Use small subsets to keep the example fast
 train_dataset = tokenized["train"].shuffle(seed=42).select(range(1000))
 eval_dataset = tokenized["test"].shuffle(seed=42).select(range(500))
 
-# 3. Carrega o modelo com uma cabeça de classificação (2 rótulos)
+# 3. Load the model with a classification head (2 labels)
 model = AutoModelForSequenceClassification.from_pretrained(
     model_name, num_labels=2
 )
 
-# 4. Define os argumentos de treinamento
+# 4. Define the training arguments
 training_args = TrainingArguments(
     output_dir="./results",
     eval_strategy="epoch",
@@ -216,7 +216,7 @@ training_args = TrainingArguments(
     num_train_epochs=2,
 )
 
-# 5. Cria o Trainer e treina
+# 5. Create the Trainer and train
 trainer = Trainer(
     model=model,
     args=training_args,
@@ -230,16 +230,16 @@ trainer.train()
 Depois do treinamento, você pode salvar o modelo ajustado e reutilizá-lo mais tarde — ou enviá-lo ao Hub para compartilhar com outras pessoas:
 
 ```python
-# Salva localmente
+# Save locally
 trainer.save_model("./my-finetuned-model")
 
-# Recarrega em um pipeline
+# Reload it in a pipeline
 from transformers import pipeline
 classifier = pipeline("sentiment-analysis", model="./my-finetuned-model")
 ```
 
 ## Conclusão
 
-O Hugging Face Transformers reduz drasticamente a barreira para usar modelos de última geração. A API `pipeline()` permite resolver tarefas comuns de NLP com poucas linhas de código, enquanto `AutoTokenizer` e `AutoModel` dão controle detalhado quando você precisa. Quando os modelos pré-treinados não bastam, a API `Trainer` torna simples fazer fine-tuning com os seus próprios dados.
+O Hugging Face Transformers reduz drasticamente a barreira para usar modelos de ponta. A API `pipeline()` permite resolver tarefas comuns de NLP em poucas linhas de código, enquanto `AutoTokenizer` e `AutoModel` oferecem controle detalhado quando você precisa. Quando os modelos pré-treinados não são suficientes, a API `Trainer` torna simples o fine-tuning com seus próprios dados.
 
-A partir daqui, os próximos passos naturais incluem explorar os milhares de modelos do Hub, experimentar tarefas de visão e áudio e combinar o Transformers com o ecossistema PyTorch mais amplo para criar e implantar as suas próprias aplicações de machine learning.
+A partir daqui, os próximos passos naturais incluem explorar os milhares de modelos do Hub, experimentar tarefas de visão e áudio e combinar o Transformers com o ecossistema PyTorch mais amplo para criar e implantar suas próprias aplicações de machine learning.

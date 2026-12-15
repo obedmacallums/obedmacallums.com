@@ -1,7 +1,7 @@
 ---
 author: "Obed Macallums"
 pubDatetime: 2026-04-22T10:00:00Z
-title: "Introdução ao Django REST Framework: construindo APIs modernas em Python"
+title: "Introdução ao Django REST Framework: Construindo APIs Modernas em Python"
 featured: false
 draft: false
 tags:
@@ -15,46 +15,46 @@ tags:
 description: "Aprenda a construir APIs REST poderosas e prontas para produção com o Django REST Framework. Aborda serializers, views, autenticação, permissões, paginação e boas práticas."
 translationOf: "introduction-to-django-rest-framework"
 sourceHash: "0b05ca4e3a6b86ae7743131c20b97e59fe9a5034a93f3c4295fc2af117e0eada"
-translatedAt: "2026-12-15T01:51:35.768Z"
+translatedAt: "2026-12-15T12:59:33.696Z"
 ---
 
-O **Django REST Framework (DRF)** é o padrão de fato para construir APIs REST em Django. Ele pega tudo o que você já adora no Django —o ORM, o admin, os padrões de segurança— e adiciona um kit de ferramentas poderoso e completo para projetar APIs. Neste post vamos do zero a uma API funcionando, passando por serializers, views, autenticação, permissões, paginação e as boas práticas que separam um projeto de brinquedo de um serviço pronto para produção.
+O **Django REST Framework (DRF)** é o padrão de fato para construir APIs REST em Django. Ele pega tudo o que você já adora no Django —o ORM, o admin, as configurações de segurança por padrão— e adiciona um kit de ferramentas poderoso e completo para projetar APIs. Neste post vamos do zero a uma API funcionando, passando por serializers, views, autenticação, permissões, paginação e as boas práticas que separam um projeto de brinquedo de um serviço pronto para produção.
 
 ## Índice
 
 ## O que é o Django REST Framework?
 
-O **Django REST Framework** é um pacote de terceiros construído sobre o Django que oferece uma forma flexível e expressiva de construir APIs Web. Embora o próprio Django consiga servir respostas JSON, o DRF abstrai as partes repetitivas —parsing, validação, serialização, negociação de conteúdo, autenticação— para que você possa se concentrar na lógica do seu domínio.
+O **Django REST Framework** é um pacote de terceiros construído sobre o Django que oferece uma forma flexível e expressiva de criar APIs Web. Embora o próprio Django consiga servir respostas JSON, o DRF abstrai as partes repetitivas —parsing, validação, serialização, negociação de conteúdo, autenticação— para que você possa se concentrar na lógica do seu domínio.
 
 Alguns dos motivos pelos quais o DRF se tornou a escolha padrão no ecossistema Django:
 
-- **API navegável**: uma interface HTML gerada automaticamente que permite explorar os endpoints pelo navegador.
+- **Browsable API**: uma interface HTML gerada automaticamente que permite explorar os endpoints pelo navegador.
 - **Serializers**: uma forma declarativa de converter tipos de dados complexos (como querysets) em JSON e vice-versa, com validação embutida.
-- **Views genéricas e ViewSets**: endpoints CRUD em poucas linhas.
+- **Generic views e ViewSets**: endpoints CRUD em poucas linhas.
 - **Autenticação e permissões** prontas para uso, com backends plugáveis.
 - **Suporte de primeira classe a paginação, filtragem, throttling e versionamento.**
 - Um enorme ecossistema de extensões (JWT, OpenAPI, routers aninhados etc.).
 
 ## Pré-requisitos
 
-Antes de começar, você deve estar confortável com:
+Antes de começar, você deve estar familiarizado com:
 
 - Python 3.10+
-- Fundamentos de Django (models, URLs, views). Se isso for novidade, leia primeiro [Introdução ao Django](/posts/introduction-to-django-python-web-framework/).
+- Fundamentos de Django (models, URLs, views). Se isso for novidade, leia primeiro a [Introdução ao Django](/posts/introduction-to-django-python-web-framework/).
 - Uma compreensão básica de HTTP e dos princípios REST.
 
-## Instalação e configuração do projeto
+## Instalação e Configuração do Projeto
 
 Comece criando um ambiente virtual e instalando o Django e o DRF:
 
 ```bash
 python -m venv venv
-source venv/bin/activate  # No Windows: venv\Scripts\activate
+source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 pip install django djangorestframework
 ```
 
-Agora crie um novo projeto Django e um app para abrigar a nossa API:
+Agora crie um novo projeto Django e um app para abrigar nossa API:
 
 ```bash
 django-admin startproject config .
@@ -66,19 +66,19 @@ Registre tanto o `rest_framework` quanto o novo app em `config/settings.py`:
 ```python
 # config/settings.py
 INSTALLED_APPS = [
-    # ... apps padrão
+    # ... default apps
     "rest_framework",
     "books",
 ]
 ```
 
-Execute as migrações iniciais para garantir que tudo está conectado:
+Execute as migrations iniciais para garantir que tudo está conectado:
 
 ```bash
 python manage.py migrate
 ```
 
-## Definindo um model
+## Definindo um Model
 
 Vamos modelar um recurso simples `Book`. Adicione o seguinte em `books/models.py`:
 
@@ -101,14 +101,14 @@ class Book(models.Model):
         return f"{self.title} ({self.author})"
 ```
 
-Crie e aplique a migração:
+Crie e aplique a migration:
 
 ```bash
 python manage.py makemigrations
 python manage.py migrate
 ```
 
-## Serializers: o coração do DRF
+## Serializers: O Coração do DRF
 
 Um **serializer** faz a tradução entre objetos Python complexos (como instâncias de models do Django) e tipos de dados primitivos que podem ser renderizados como JSON. Ele também cuida da validação dos dados recebidos.
 
@@ -127,9 +127,9 @@ class BookSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at"]
 ```
 
-### Validação personalizada
+### Validação Personalizada
 
-Muitas vezes você precisa de regras específicas do domínio. O DRF oferece validação no nível do campo e no nível do objeto:
+Muitas vezes você precisa de regras específicas do domínio. O DRF oferece validação em nível de campo e em nível de objeto:
 
 ```python
 class BookSerializer(serializers.ModelSerializer):
@@ -152,8 +152,8 @@ class BookSerializer(serializers.ModelSerializer):
 
 O DRF oferece várias camadas de abstração para escrever views. Da mais baixa para a mais alta:
 
-1. **`APIView`**: estilo requisição/resposta, semelhante às class-based views do Django.
-2. **Views genéricas** (`ListCreateAPIView`, `RetrieveUpdateDestroyAPIView` etc.): CRUD sobre um queryset e um serializer.
+1. **`APIView`**: estilo request/response, semelhante às class-based views do Django.
+2. **Generic views** (`ListCreateAPIView`, `RetrieveUpdateDestroyAPIView` etc.): CRUD sobre um queryset e um serializer.
 3. **ViewSets**: agrupam ações relacionadas (list, create, retrieve, update, destroy) em uma única classe que se conecta a um router.
 
 Para um recurso CRUD típico, um `ModelViewSet` é o caminho mais curto:
@@ -172,7 +172,7 @@ class BookViewSet(viewsets.ModelViewSet):
 
 Essa única classe expõe `GET /books/`, `POST /books/`, `GET /books/{id}/`, `PUT /books/{id}/`, `PATCH /books/{id}/` e `DELETE /books/{id}/`.
 
-## Routers e configuração de URLs
+## Routers e Configuração de URLs
 
 Os routers conectam os ViewSets às URLs automaticamente:
 
@@ -208,11 +208,11 @@ python manage.py runserver
 
 ## Autenticação
 
-O DRF suporta vários esquemas de autenticação. Os mais comuns em produção são a **Token Authentication** e o **JWT**.
+O DRF suporta vários esquemas de autenticação. Os mais comuns em produção são **Token Authentication** e **JWT**.
 
 ### Token Authentication
 
-Habilite a autenticação por token globalmente nas configurações:
+Ative a autenticação por token globalmente nas configurações:
 
 ```python
 # config/settings.py
@@ -245,7 +245,7 @@ Authorization: Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b
 
 ### Autenticação JWT
 
-Para APIs stateless e escaláveis, o JWT costuma ser o preferido. O pacote `djangorestframework-simplejwt` é o padrão da comunidade:
+Para APIs stateless e escaláveis, o JWT costuma ser a opção preferida. O pacote `djangorestframework-simplejwt` é o padrão da comunidade:
 
 ```bash
 pip install djangorestframework-simplejwt
@@ -272,7 +272,7 @@ urlpatterns += [
 
 ## Permissões
 
-A autenticação responde _quem é você?_; as permissões respondem _o que você tem permissão para fazer?_. O DRF vem com classes comuns:
+A autenticação responde _quem é você?_; as permissões respondem _o que você tem permissão para fazer?_. O DRF já vem com classes comuns:
 
 - `AllowAny`
 - `IsAuthenticated`
@@ -315,9 +315,9 @@ class IsOwnerOrReadOnly(permissions.BasePermission):
         return obj.owner == request.user
 ```
 
-## Paginação, filtragem e busca
+## Paginação, Filtragem e Busca
 
-APIs em produção quase sempre precisam de paginação. Habilite-a globalmente:
+APIs de produção quase sempre precisam de paginação. Ative-a globalmente:
 
 ```python
 # config/settings.py
@@ -395,26 +395,26 @@ Execute a suíte de testes com:
 python manage.py test
 ```
 
-## Boas práticas
+## Boas Práticas
 
-Alguns hábitos que valem muito a pena à medida que sua API cresce:
+Alguns hábitos que trazem retorno à medida que sua API cresce:
 
 - **Versione sua API desde o primeiro dia** (`/api/v1/books/`). Mudanças incompatíveis são inevitáveis.
-- **Mantenha os serializers enxutos**: mova a lógica de negócio para services ou métodos do model.
+- **Mantenha os serializers enxutos**: mova a lógica de negócio para services ou métodos dos models.
 - **Use `select_related` e `prefetch_related`** nos seus querysets para evitar consultas N+1.
 - **Documente com OpenAPI**: ferramentas como [`drf-spectacular`](https://drf-spectacular.readthedocs.io/) geram documentação interativa automaticamente.
-- **Aplique throttling nos endpoints públicos** para evitar abusos (`DEFAULT_THROTTLE_CLASSES`).
+- **Aplique throttling aos endpoints públicos** para evitar abusos (`DEFAULT_THROTTLE_CLASSES`).
 - **Nunca retorne instâncias de models do Django diretamente**; sempre passe por um serializer.
 - **Separe serializers de leitura e de escrita** quando os formatos divergirem.
-- **Escreva testes de integração**, não apenas testes unitários —a ligação entre URL, view, serializer e permissão é onde a maioria dos bugs se esconde.
+- **Escreva testes de integração**, não apenas testes unitários —a conexão entre URL, view, serializer e permissão é onde a maioria dos bugs se esconde.
 
-## Quando usar o DRF (e quando não usar)
+## Quando Usar o DRF (e Quando Não Usar)
 
 O DRF é uma excelente escolha quando:
 
-- Você já tem uma base de código Django e quer expor partes dela como uma API.
+- Você já tem uma base de código Django e quer expor partes dela como API.
 - Você precisa de um admin, um ORM e uma API no mesmo projeto.
-- Você valoriza convenção sobre configuração e um ecossistema rico.
+- Você valoriza convenção em vez de configuração e um ecossistema rico.
 
 Ele pode ser exagero se:
 
@@ -423,4 +423,4 @@ Ele pode ser exagero se:
 
 ## Conclusão
 
-O **Django REST Framework** continua sendo a forma mais produtiva de construir APIs REST no ecossistema Python. Ele adiciona serialização, validação, autenticação, permissões e paginação sobre as fundações sólidas do Django, e escala de projetos de fim de semana até serviços que lidam com milhões de requisições. Comece com `ModelViewSet` e routers para avançar rápido e, depois, recorra a permissões personalizadas, filtros e throttles à medida que sua API amadurece. Combine-o com o `drf-spectacular` para documentação e o `djangorestframework-simplejwt` para autenticação stateless, e você terá uma stack que vai te servir bem por anos.
+O **Django REST Framework** continua sendo a forma mais produtiva de construir APIs REST no ecossistema Python. Ele adiciona serialização, validação, autenticação, permissões e paginação sobre as bases sólidas do Django, e escala de projetos de fim de semana a serviços que lidam com milhões de requisições. Comece com `ModelViewSet` e routers para avançar rapidamente e, depois, recorra a permissões personalizadas, filtros e throttles à medida que sua API amadurece. Combine-o com `drf-spectacular` para documentação e `djangorestframework-simplejwt` para autenticação stateless, e você terá uma stack que vai te atender bem por anos.

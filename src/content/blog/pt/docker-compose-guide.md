@@ -1,7 +1,7 @@
 ---
 author: Obed Macallums
 pubDatetime: 2025-09-28T16:30:00Z
-title: "Docker Compose: orquestrando aplicações multicontêiner"
+title: "Docker Compose: orquestrando aplicações multi-contêiner"
 featured: false
 draft: false
 tags:
@@ -10,27 +10,27 @@ tags:
   - containers
   - docker-compose
   - orchestration
-description: "Aprenda a usar o Docker Compose para definir, configurar e gerenciar aplicações multicontêiner. Este guia completo cobre desde os conceitos básicos até técnicas avançadas de orquestração, com exemplos práticos."
+description: "Aprenda a usar o Docker Compose para definir, configurar e gerenciar aplicações multi-contêiner. Este guia completo cobre desde os conceitos básicos até técnicas avançadas de orquestração, com exemplos práticos."
 translationOf: "docker-compose-guide"
 sourceHash: "4d62bd41ee07c8b6358812478c3f8b2d5c7629da495ff3f90b39425f1b95c4f5"
-translatedAt: "2026-12-15T01:51:35.768Z"
+translatedAt: "2026-12-15T12:59:33.696Z"
 ---
 
-O Docker Compose é uma ferramenta poderosa para definir e executar aplicações Docker com vários contêineres. Com o Compose, você usa um arquivo YAML para configurar os serviços, as redes e os volumes da sua aplicação e, depois, cria e inicia todos os serviços com um único comando.
+O Docker Compose é uma ferramenta poderosa para definir e executar aplicações Docker com vários contêineres. Com o Compose, você pode usar um arquivo YAML para configurar os serviços, as redes e os volumes da sua aplicação e, depois, criar e iniciar todos os serviços com um único comando.
 
 ## Índice
 
 ## O que é o Docker Compose?
 
-O Docker Compose é uma ferramenta que permite definir e gerenciar aplicações Docker multicontêiner usando um arquivo de configuração YAML simples chamado `docker-compose.yml`. Em vez de executar vários comandos `docker run`, você define toda a stack da sua aplicação em um único arquivo e a gerencia como uma única unidade.
+O Docker Compose é uma ferramenta que permite definir e gerenciar aplicações Docker multi-contêiner usando um arquivo de configuração YAML simples chamado `docker-compose.yml`. Em vez de executar vários comandos `docker run`, você pode definir toda a stack da sua aplicação em um único arquivo e gerenciá-la como uma única unidade.
 
-### Principais Benefícios
+### Principais benefícios
 
-- **Gerenciamento multicontêiner simplificado**: defina aplicações complexas com vários serviços interligados
+- **Gerenciamento simplificado de vários contêineres**: defina aplicações complexas com vários serviços interconectados
 - **Consistência entre ambientes**: garanta a mesma configuração em desenvolvimento, testes e produção
 - **Descoberta de serviços fácil**: os contêineres podem se comunicar usando os nomes dos serviços como hostnames
 - **Gerenciamento de volumes e redes**: crie e gerencie recursos compartilhados automaticamente
-- **Escalabilidade**: escale serviços para cima ou para baixo facilmente com comandos simples
+- **Escalabilidade**: aumente ou diminua a escala dos serviços facilmente com comandos simples
 
 ## Instalando o Docker Compose
 
@@ -39,15 +39,15 @@ O Docker Compose já vem pré-instalado com o Docker Desktop no Windows e no mac
 ### Usando o Docker Desktop
 Se você tem o Docker Desktop instalado, o Docker Compose já está disponível.
 
-### Instalação Standalone (Linux)
+### Instalação standalone (Linux)
 ```bash
-# Baixa a versão mais recente
+# Download the latest version
 sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
 
-# Torna o arquivo executável
+# Make it executable
 sudo chmod +x /usr/local/bin/docker-compose
 
-# Verifica a instalação
+# Verify installation
 docker-compose --version
 ```
 
@@ -56,81 +56,81 @@ docker-compose --version
 pip install docker-compose
 ```
 
-## Estrutura Básica de um Arquivo Docker Compose
+## Estrutura básica de um arquivo Docker Compose
 
 Um arquivo `docker-compose.yml` define os serviços, as redes e os volumes da sua aplicação:
 
 ```yaml
-version: '3.8'  # Versão do formato do arquivo Compose
+version: '3.8'  # Compose file format version
 
 services:
   service1:
-    # Configuração do serviço
+    # Service configuration
   service2:
-    # Configuração do serviço
+    # Service configuration
 
 networks:
-  # Definições de redes (opcional)
+  # Network definitions (optional)
 
 volumes:
-  # Definições de volumes (opcional)
+  # Volume definitions (optional)
 ```
 
-## Comandos Essenciais do Docker Compose
+## Comandos essenciais do Docker Compose
 
-### Comandos Básicos
+### Comandos básicos
 
 ```bash
-# Inicia todos os serviços em modo detached
+# Start all services in detached mode
 docker-compose up -d
 
-# Inicia todos os serviços em primeiro plano
+# Start all services in foreground
 docker-compose up
 
-# Para todos os serviços
+# Stop all services
 docker-compose down
 
-# Mostra os serviços em execução
+# View running services
 docker-compose ps
 
-# Mostra os logs de todos os serviços
+# View logs from all services
 docker-compose logs
 
-# Mostra os logs de um serviço específico
+# View logs from a specific service
 docker-compose logs service-name
 
-# Reinicia um serviço específico
+# Restart a specific service
 docker-compose restart service-name
 
-# Faz o build ou rebuild dos serviços
+# Build or rebuild services
 docker-compose build
 
-# Baixa as imagens mais recentes de todos os serviços
+# Pull latest images for all services
 docker-compose pull
 ```
 
-### Comandos Avançados
+### Comandos avançados
 
 ```bash
-# Escala um serviço para várias instâncias
+# Scale a service to multiple instances
 docker-compose up --scale web=3
 
-# Executa um comando em um contêiner em execução
+# Execute a command in a running container
 docker-compose exec service-name bash
 
-# Executa um comando avulso
+# Run a one-time command
 docker-compose run service-name command
 
-# Remove contêineres parados
+# Remove stopped containers
 docker-compose rm
 
-# Para e remove contêineres, redes e volumes
+# Stop and remove containers, networks, and volumes
 docker-compose down --volumes --remove-orphans
 ```
 
-## Exemplos Práticos
+## Exemplos práticos
 
-### Exemplo 1: Aplicação Web Simples com Banco de Dados
+### Exemplo 1: aplicação web simples com banco de dados
 
 Crie um arquivo `docker-compose.yml` para uma aplicação web com um banco de dados PostgreSQL:
 
@@ -165,7 +165,7 @@ volumes:
   postgres_data:
 ```
 
-### Exemplo 2: Aplicação Full-Stack (React + Node.js + MongoDB)
+### Exemplo 2: aplicação full-stack (React + Node.js + MongoDB)
 
 ```yaml
 version: '3.8'
@@ -212,7 +212,7 @@ volumes:
   mongo_data:
 ```
 
-### Exemplo 3: Ambiente de Desenvolvimento com Vários Serviços
+### Exemplo 3: ambiente de desenvolvimento com vários serviços
 
 ```yaml
 version: '3.8'
@@ -267,9 +267,9 @@ volumes:
   redis_data:
 ```
 
-## Configuração Avançada
+## Configuração avançada
 
-### Variáveis de Ambiente
+### Variáveis de ambiente
 
 Use arquivos de ambiente para gerenciar as configurações:
 
@@ -294,7 +294,7 @@ API_KEY=your-api-key
 DEBUG=false
 ```
 
-### Redes Personalizadas
+### Redes personalizadas
 
 Defina redes personalizadas para isolar os serviços:
 
@@ -323,10 +323,10 @@ networks:
     driver: bridge
   backend-network:
     driver: bridge
-    internal: true  # Sem acesso externo
+    internal: true  # No external access
 ```
 
-### Health Checks
+### Health checks
 
 Adicione health checks para garantir que os serviços estejam prontos:
 
@@ -357,7 +357,7 @@ services:
       retries: 5
 ```
 
-### Limites de Recursos
+### Limites de recursos
 
 Controle o uso de recursos:
 
@@ -381,22 +381,22 @@ services:
         max_attempts: 3
 ```
 
-## Boas Práticas
+## Boas práticas
 
-### 1. Use Tags de Imagem Específicas
+### 1. Use tags de imagem específicas
 ```yaml
-# Bom
+# Good
 services:
   db:
     image: postgres:13.4
 
-# Evite
+# Avoid
 services:
   db:
     image: postgres:latest
 ```
 
-### 2. Use Builds Multi-Stage
+### 2. Use builds multi-stage
 ```yaml
 # Dockerfile
 FROM node:14 AS builder
@@ -411,27 +411,27 @@ COPY . .
 CMD ["npm", "start"]
 ```
 
-### 3. Separe os Arquivos de Configuração
-Use arquivos compose diferentes para ambientes diferentes:
+### 3. Separe os arquivos de configuração
+Use arquivos compose diferentes para cada ambiente:
 
 ```bash
-# Desenvolvimento
+# Development
 docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
 
-# Produção
+# Production
 docker-compose -f docker-compose.yml -f docker-compose.prod.yml up
 ```
 
-### 4. Use Volumes Nomeados para Persistência de Dados
+### 4. Use volumes nomeados para persistência de dados
 ```yaml
 volumes:
   postgres_data:
     driver: local
   redis_data:
-    external: true  # Usa um volume existente
+    external: true  # Use existing volume
 ```
 
-### 5. Considerações de Segurança
+### 5. Considerações de segurança
 ```yaml
 services:
   db:
@@ -446,75 +446,75 @@ secrets:
     file: ./db_password.txt
 ```
 
-## Solução de Problemas Comuns
+## Solução de problemas comuns
 
-### 1. Conflitos de Porta
+### 1. Conflitos de porta
 ```bash
-# Verifica qual processo está usando uma porta
+# Check which process is using a port
 lsof -i :8080
 
-# Use portas diferentes no host
+# Use different host ports
 ports:
-  - "8081:8080"  # Host:Contêiner
+  - "8081:8080"  # Host:Container
 ```
 
-### 2. Problemas com Montagem de Volumes
+### 2. Problemas com montagem de volumes
 ```bash
-# Verifica as permissões do volume
+# Check volume permissions
 docker-compose exec service-name ls -la /mounted/path
 
-# Corrige problemas de permissão no Dockerfile
+# Fix permission issues in Dockerfile
 RUN chown -R user:user /app
 ```
 
-### 3. Dependências entre Serviços
+### 3. Dependências entre serviços
 ```yaml
 services:
   web:
     depends_on:
       - db
-    # Use scripts de espera ou health checks para uma dependência real
+    # Use wait scripts or health checks for true dependency
     command: ["./wait-for-it.sh", "db:5432", "--", "npm", "start"]
 ```
 
-### 4. Depurando Serviços
+### 4. Depurando serviços
 ```bash
-# Mostra logs detalhados
+# View detailed logs
 docker-compose logs --follow service-name
 
-# Executa comandos nos contêineres
+# Execute commands in containers
 docker-compose exec service-name bash
 
-# Verifica o status dos serviços
+# Check service status
 docker-compose ps
 ```
 
-## Considerações para Produção
+## Considerações para produção
 
-### Usando o Modo Docker Swarm
+### Usando o modo Docker Swarm
 Para orquestração em produção, considere o Docker Swarm:
 
 ```bash
-# Inicializa o swarm
+# Initialize swarm
 docker swarm init
 
-# Faz o deploy da stack
+# Deploy stack
 docker stack deploy -c docker-compose.yml myapp
 
-# Escala os serviços
+# Scale services
 docker service scale myapp_web=3
 ```
 
 ### Alternativa: Kubernetes
-Para deployments maiores, considere migrar para o Kubernetes usando ferramentas como o Kompose:
+Para implantações maiores, considere migrar para o Kubernetes usando ferramentas como o Kompose:
 
 ```bash
-# Converte o docker-compose.yml em manifests do Kubernetes
+# Convert docker-compose.yml to Kubernetes manifests
 kompose convert -f docker-compose.yml
 ```
 
 ## Conclusão
 
-O Docker Compose é uma ferramenta essencial para o desenvolvimento e o deploy de aplicações modernas. Ele simplifica o gerenciamento de aplicações multicontêiner, oferece consistência entre ambientes e possibilita fluxos de desenvolvimento ágeis. Dominando o Docker Compose, você consegue orquestrar com eficiência aplicações complexas, desde serviços web simples até aplicações full-stack com vários bancos de dados e serviços.
+O Docker Compose é uma ferramenta essencial para o desenvolvimento e a implantação de aplicações modernas. Ele simplifica o gerenciamento de aplicações multi-contêiner, garante consistência entre ambientes e possibilita fluxos de desenvolvimento ágeis. Ao dominar o Docker Compose, você consegue orquestrar com eficiência aplicações complexas, desde serviços web simples até aplicações full-stack com vários bancos de dados e serviços.
 
-Seja desenvolvendo localmente, configurando pipelines de CI/CD ou fazendo deploy em produção, o Docker Compose fornece a base para o gerenciamento de aplicações em contêineres. Combinado com boas práticas de segurança, monitoramento e gerenciamento de recursos, o Docker Compose se torna uma ferramenta poderosa no seu kit de DevOps.
+Seja desenvolvendo localmente, configurando pipelines de CI/CD ou implantando em produção, o Docker Compose oferece a base para o gerenciamento de aplicações em contêineres. Combinado com boas práticas de segurança, monitoramento e gerenciamento de recursos, o Docker Compose se torna uma ferramenta poderosa no seu kit de DevOps.
