@@ -66,6 +66,13 @@ const translation = (sourceRel, extra = {}) => {
   );
 };
 
+/** A translation of a post() source that passes validation. */
+const translatedPost = source =>
+  source
+    .replace(/^title: "(.*)"$/m, 'title: "Traducido $1"')
+    .replace(/^description: "About (.*)"$/m, 'description: "Sobre $1"')
+    .replace("Body of", "Cuerpo de");
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "i18n-"));
   write("src/i18n/ui/en.json", '{\n  "nav.home": "Home"\n}\n');
@@ -119,14 +126,42 @@ test("up-to-date translation is not pending; editing the source makes it pending
   const source = post({ title: "Newer", date: "2026-02-01T00:00:00Z" });
   write(
     "src/content/blog/es/newer.md",
-    translation("newer.md", {
+    stampMarkdown(translatedPost(source), {
       translationOf: "newer",
       sourceHash: sha256(source),
+      translatedAt: "2026-01-01T00:00:00Z",
     })
   );
   assert.ok(!ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
 
   write("src/content/blog/newer.md", source + "\nMore text.\n");
+  assert.ok(ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
+});
+
+// A published translation that the current rules reject is redone even when
+// its source is unchanged (e.g. code comments translated before code was frozen).
+const codePost = comment =>
+  post({ title: "Newer", date: "2026-02-01T00:00:00Z" }).replace(
+    "Body of Newer.",
+    `Body of Newer.\n\n\`\`\`python\nx = 1  # ${comment}\n\`\`\``
+  );
+const stampedEs = (source, comment) =>
+  stampMarkdown(
+    translatedPost(codePost(comment)),
+    { translationOf: "newer", sourceHash: sha256(source), translatedAt: "2026-01-01T00:00:00Z" }
+  );
+
+test("a valid translation with the current sourceHash is not pending", () => {
+  const source = codePost("set x");
+  write("src/content/blog/newer.md", source);
+  write("src/content/blog/es/newer.md", stampedEs(source, "set x"));
+  assert.ok(!ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
+});
+
+test("a translation whose code differs from the source is pending even if its hash is current", () => {
+  const source = codePost("set x");
+  write("src/content/blog/newer.md", source);
+  write("src/content/blog/es/newer.md", stampedEs(source, "asigna x"));
   assert.ok(ids(findWork({ root, locales: ["es"], maxPosts: 10 })).includes("es:post:newer"));
 });
 
@@ -304,7 +339,7 @@ test("stamped translation is no longer pending", () => {
   const source = post({ title: "Newer", date: "2026-02-01T00:00:00Z" });
   write(
     "src/content/blog/es/newer.md",
-    stampMarkdown(translation("newer.md"), {
+    stampMarkdown(translatedPost(source), {
       translationOf: "newer",
       sourceHash: sha256(source),
       translatedAt: meta.translatedAt,
