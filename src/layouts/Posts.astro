@@ -26,6 +26,9 @@ const alternates = await listingAlternates(
   listedPosts,
   true
 );
+// Later pages only repeat the listing and Google treats them as duplicates
+// of each other, so they are noindex (and left out of the sitemap).
+const noindex = page.currentPage > 1;
 ---
 
 <Layout
@@ -33,6 +36,7 @@ const alternates = await listingAlternates(
   locale={locale}
   alternates={alternates}
 >
+  {noindex && <meta name="robots" content="noindex, follow" slot="head" />}
   <Header activeNav="posts" locale={locale} alternates={alternates} />
   <Main pageTitle={t("nav.posts")} pageDesc={t("posts.desc")}>
     <ul>
