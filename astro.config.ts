@@ -63,6 +63,10 @@ const untranslatedAbout = new Set(
     .map(code => new URL(`/${code}/about/`, SITE.website).href)
 );
 
+// Pages 2+ of the /posts/ listing are noindex (see src/layouts/Posts.astro):
+// keep them out of the sitemap too.
+const isPaged = (page: string) => /\/posts\/\d+\/$/.test(page);
+
 // remark-toc/remark-collapse match this case-insensitively against headings.
 const escapeRegExp = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -91,7 +95,7 @@ export default defineConfig({
   integrations: [
     react(),
     sitemap({
-      filter: page => !untranslatedAbout.has(page),
+      filter: page => !untranslatedAbout.has(page) && !isPaged(page),
       i18n: {
         defaultLocale: localesConfig.defaultLocale,
         locales: Object.fromEntries(
