@@ -150,6 +150,7 @@ The following blog posts are currently published on the site (not in draft statu
 • Training Gaussian Splats from LiDAR with gsplat
 • Feed-Forward 3D Reconstruction with Depth Anything 3: From Photos to Point Clouds
 • Fine-tuning Gemma 4 with QLoRA on a Single GPU
+• Upgrading PDAL Pipelines to 2.10: What Changed for Python Workflows
 
 ## Internationalization (en / es / pt)
 
